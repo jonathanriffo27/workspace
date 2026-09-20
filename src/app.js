@@ -14,6 +14,7 @@ import { initVoiceCapture } from "./services/voiceService.js";
 import { renderComprasSection } from "./ui/sections/compras.js";
 import { renderIdeasSection } from "./ui/sections/ideas.js";
 import { renderTareasSection } from "./ui/sections/tareas.js";
+import { initTaskArchiver } from "./services/taskArchiver.js";
 
 (function() {
   'use strict';
@@ -186,6 +187,7 @@ import { renderTareasSection } from "./ui/sections/tareas.js";
           // La caché local es una optimización; la app sigue funcionando sin ella.
         }
         loadUserCache(user.uid);
+        initTaskArchiver(user.uid);
         if (!appState.firestoreInitialized) {
           appState.firestoreInitialized = true;
           import('./services/firebaseSync.js')
@@ -203,11 +205,16 @@ import { renderTareasSection } from "./ui/sections/tareas.js";
         appState.authLoading = false;
         appState.lastCachedUserId = null;
         appState.firestoreInitialized = false;
-        ['compras', 'ideas', 'tareas'].forEach((module) => {
+        appState.unsubscribes.forEach((fn) => {
+          try { fn(); } catch (e) {}
+        });
+        appState.unsubscribes = [];
+        ['compras', 'ideas', 'tareas', 'listas'].forEach((module) => {
           appState[module].items = [];
           appState[module].loading = false;
           appState[module].hasRendered = false;
         });
+        appState.listas.activeListId = null;
         showLoginScreen();
         updateHeaderForUser(null);
       }

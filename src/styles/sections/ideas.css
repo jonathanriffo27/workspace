@@ -121,7 +121,7 @@
 }
 
 .actions-column .delete-btn:hover {
-  color: var(--error);
+  color: var(--danger);
   opacity: 1;
 }
 

@@ -66,7 +66,8 @@ export async function signInWithGoogle() {
 export const collections = {
   compras: collection(db, "compras"),
   ideas: collection(db, "ideas"),
-  tareas: collection(db, "tareas")
+  tareas: collection(db, "tareas"),
+  listas: collection(db, "listas")
 };
 
 export { db, auth, googleProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged };

@@ -1,7 +1,7 @@
-import { 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
+import {
+  addDoc,
+  updateDoc,
+  deleteDoc,
   doc,
   writeBatch,
   query,
@@ -9,7 +9,8 @@ import {
   getDocs
 } from "firebase/firestore";
 import { db, collections } from "../firebase.js";
-import { appState } from "../store.js";
+import { appState, STORAGE_KEYS, notify } from "../store.js";
+import { saveToStorage } from "../utils/storage.js";
 import { showToast } from "../ui/components/toast.js";
 import { capitalizeFirstLetter } from "../utils/formatting.js";
 
@@ -252,7 +253,7 @@ export async function deleteItem(id, type) {
 export async function addItem(type, data) {
   try {
     const processedData = { ...data };
-    
+
     if (processedData.nombre) {
       processedData.nombre = capitalizeFirstLetter(sanitizeAndValidate(processedData.nombre, 200));
       if (!processedData.nombre) return false;
@@ -273,11 +274,32 @@ export async function addItem(type, data) {
     }, 0);
     processedData.posicion = minPos - 1;
 
-    await addDoc(collections[type], {
+    if (type === 'compras' && processedData.listId === undefined) {
+      processedData.listId = null;
+    }
+
+    const creadoEn = new Date();
+    const docRef = await addDoc(collections[type], {
       ...processedData,
-      creadoEn: new Date(),
+      creadoEn,
       userId: appState.userId
     });
+
+    // Inserción optimista: el item se añade al state local con id real
+    // para que aparezca al instante en la UI. El snapshot de Firestore lo
+    // reemplazará por el doc real cuando llegue. Si el snapshot ya llegó
+    // (condición de carrera), no duplicamos.
+    const exists = appState[type].items.some(i => i.id === docRef.id);
+    if (!exists) {
+      appState[type].items.unshift({
+        id: docRef.id,
+        ...processedData,
+        creadoEn: creadoEn.getTime(),
+        userId: appState.userId
+      });
+      notify();
+    }
+
     return true;
   } catch (err) {
     console.error('Error adding item:', err);
@@ -373,6 +395,67 @@ export async function reorderItem(id, type, direction, sortedItems) {
     console.error('Error reordering item:', err);
     showToast('Error al reordenar', 'error');
     return false;
+  }
+}
+
+export async function addLista(nombre) {
+  try {
+    const sanitized = capitalizeFirstLetter(sanitizeAndValidate(nombre, 60));
+    if (!sanitized) return null;
+    const docRef = await addDoc(collections.listas, {
+      nombre: sanitized,
+      userId: appState.userId,
+      creadoEn: new Date()
+    });
+    saveListasCache();
+    return docRef.id;
+  } catch (err) {
+    console.error('Error adding lista:', err);
+    showToast('Error al crear lista', 'error');
+    return null;
+  }
+}
+
+export async function renameLista(id, nombre) {
+  try {
+    const sanitized = capitalizeFirstLetter(sanitizeAndValidate(nombre, 60));
+    if (!sanitized) return false;
+    await updateDoc(doc(db, 'listas', id), { nombre: sanitized });
+    saveListasCache();
+    return true;
+  } catch (err) {
+    console.error('Error renaming lista:', err);
+    showToast('Error al renombrar lista', 'error');
+    return false;
+  }
+}
+
+export async function deleteLista(id) {
+  try {
+    const userId = appState.userId;
+    const q = query(collections.compras, where("userId", "==", userId), where("listId", "==", id));
+    const snapshot = await getDocs(q);
+    const batch = writeBatch(db);
+    snapshot.docs.forEach(d => {
+      batch.update(doc(db, 'compras', d.id), { listId: null });
+    });
+    await batch.commit();
+    await deleteDoc(doc(db, 'listas', id));
+    saveListasCache();
+    return true;
+  } catch (err) {
+    console.error('Error deleting lista:', err);
+    showToast('Error al eliminar lista', 'error');
+    return false;
+  }
+}
+
+// Persiste la caché de listas en localStorage. Importante porque si el
+// listener de Firestore quedó muerto (típico tras un error de permisos
+// previo al deploy de reglas), la próxima recarga leerá de aquí.
+function saveListasCache() {
+  if (appState.userId) {
+    saveToStorage(`${STORAGE_KEYS.listas}_${appState.userId}`, appState.listas.items);
   }
 }
 

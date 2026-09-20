@@ -265,8 +265,6 @@ function attachIdeasEvents() {
     }
   });
 
-  // Click outside to exit selection mode
-  document.addEventListener('click', (e) => handleClickOutside(e, 'ideas'));
 
   list.addEventListener('mousedown', (e) => handlePressStart(e, 'ideas', pressTimer));
   list.addEventListener('touchstart', (e) => handlePressStart(e, 'ideas', pressTimer), { passive: true });

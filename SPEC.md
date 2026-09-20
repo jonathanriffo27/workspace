@@ -246,10 +246,11 @@ service cloud.firestore {
 
 ### Storage Layer
 
-- Three separate localStorage keys:
+- Separate localStorage keys:
   - `workspace_compras`: Array of shopping items
   - `workspace_ideas`: Array of ideas
   - `workspace_tareas`: Array of tasks
+  - `workspace_listas`: Array of custom list metadata
 - Schema version stored in each key
 - Auto-save on every state change
 - Safe JSON parsing with fallback to empty arrays
@@ -259,6 +260,13 @@ service cloud.firestore {
 **Features:**
 - Add item with name + category
 - Categories: Supermercado, Internet, Farmacia, Otros
+- **Custom lists** (listas personalizadas): el usuario crea sublistas con nombre propio (ej. "Empacar viaje") desde el chip [+]. Los ítems de compras obtienen un `listId` que los asocia a la lista activa. Una lista "Sin lista" (`listId: null`) contiene los ítems no asignados.
+  - Cambiar de chip activa/desactiva el filtrado por lista
+  - Pulsión larga sobre un chip → renombrar o eliminar la lista
+  - Eliminar una lista no borra sus ítems: los desvincula (`listId → null`, pasan a "Sin lista")
+  - Las categorías (`supermercado`, `internet`, `farmacia`) son ortogonales a las listas
+  - Colección Firestore: `listas/{docId}` con `{ nombre, userId, creadoEn }`
+  - Mover ítems entre listas vía multi-select: planificado para fase 2
 - Mark item as completed (checkbox)
 - Delete item (swipe or button)
 - Filter by category (filter chips)
@@ -378,6 +386,11 @@ service cloud.firestore {
 - [ ] Can mark shopping items as completed
 - [ ] Can delete shopping items
 - [ ] Can filter shopping by category
+- [ ] Can create custom lists (ej. "Empacar viaje") from [+] chip
+- [ ] Can switch between "Sin lista" and custom lists via chips
+- [ ] New shopping items are assigned to the active list
+- [ ] Long-press a list chip to rename or delete the list
+- [ ] Deleting a list keeps its items (moved to "Sin lista")
 - [ ] Can add ideas with title and notes
 - [ ] Can expand/collapse idea notes
 - [ ] Can archive ideas

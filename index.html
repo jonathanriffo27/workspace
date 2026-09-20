@@ -2,12 +2,89 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0F0F0F" />
-    <meta name="description" content="Workspace Personal - Tu espacio de productividad" />
+    <meta name="description" content="Workspace MiLab es tu aplicación integral de productividad personal: gestiona listas de compras inteligentes, notas de ideas y tareas con captura de voz y sincronización en tiempo real." />
+    <meta name="keywords" content="workspace milab, milab workspace, workspace personal, app productividad, lista de compras, gestor de tareas, notas e ideas, organizador personal, milab" />
+    <meta name="author" content="MiLab" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="google-site-verification" content="TJeqU1bH4Zb-CISqlFsx3yIYLGeXPxraJ71DxbuWmxY" />
+    <link rel="canonical" href="https://workspace.milab.fun/" />
+
+    <!-- PWA & Mobile Web App -->
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Workspace MiLab" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230F0F0F'/%3E%3Ctext x='50' y='65' font-size='50' text-anchor='middle' fill='%23F59E0B'%3EW%3C/text%3E%3C/svg%3E" />
+
+    <!-- Open Graph / Facebook / WhatsApp / LinkedIn -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Workspace MiLab" />
+    <meta property="og:title" content="Workspace MiLab | Tu Espacio de Productividad Personal" />
+    <meta property="og:description" content="Gestiona tus listas de compras, notas de ideas y tareas diarias con captura inteligente por voz y sincronización en tiempo real. Creado por MiLab." />
+    <meta property="og:url" content="https://workspace.milab.fun/" />
+    <meta property="og:image" content="https://workspace.milab.fun/og-image.png" />
+    <meta property="og:image:alt" content="Workspace MiLab - App de Productividad Personal" />
+    <meta property="og:locale" content="es_CL" />
+    <meta property="og:locale:alternate" content="es_ES" />
+
+    <!-- Twitter Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Workspace MiLab | Tu Espacio de Productividad Personal" />
+    <meta name="twitter:description" content="Gestiona tus listas de compras, notas de ideas y tareas diarias con captura inteligente por voz y sincronización en tiempo real. Creado por MiLab." />
+    <meta name="twitter:image" content="https://workspace.milab.fun/og-image.png" />
+
+    <!-- Structured Data (JSON-LD) for Search Engines -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebApplication",
+          "@id": "https://workspace.milab.fun/#webapp",
+          "name": "Workspace MiLab",
+          "alternateName": [
+            "Workspace Personal",
+            "MiLab Workspace",
+            "Workspace by MiLab"
+          ],
+          "url": "https://workspace.milab.fun/",
+          "applicationCategory": "ProductivityApplication",
+          "operatingSystem": "All",
+          "browserRequirements": "Requires JavaScript. Requires HTML5.",
+          "description": "Workspace MiLab es una aplicación web de productividad personal para organizar compras, ideas y tareas con captura de voz y sincronización en la nube.",
+          "image": "https://workspace.milab.fun/og-image.png",
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD"
+          },
+          "author": {
+            "@type": "Organization",
+            "name": "MiLab",
+            "url": "https://milab.fun/"
+          }
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://workspace.milab.fun/#website",
+          "url": "https://workspace.milab.fun/",
+          "name": "Workspace MiLab",
+          "description": "Tu espacio de productividad personal - Compras, Ideas y Tareas.",
+          "publisher": {
+            "@type": "Organization",
+            "name": "MiLab",
+            "url": "https://milab.fun/"
+          },
+          "inLanguage": "es"
+        }
+      ]
+    }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=DM+Serif+Display&display=swap" rel="stylesheet" />
@@ -35,11 +112,28 @@
         }
       })();
     </script>
-    <title>Workspace Personal</title>
+    <title>Workspace MiLab | Tu Espacio de Productividad Personal</title>
     <link rel="stylesheet" href="/src/styles/main.css">
   </head>
   <body>
+    <noscript>
+      <div style="padding: 24px; font-family: sans-serif; max-width: 600px; margin: 20px auto; color: #fff; background: #161616; border-radius: 12px; border: 1px solid #333;">
+        <h1>Workspace MiLab - Productividad Personal</h1>
+        <p>Workspace MiLab es una aplicación web para organizar tu día a día:</p>
+        <ul>
+          <li><strong>Compras:</strong> Listas inteligentes organizadas por categorías.</li>
+          <li><strong>Ideas:</strong> Captura rápida de notas, reflexiones e inspiración con búsqueda instantánea.</li>
+          <li><strong>Tareas:</strong> Gestión de pendientes y prioridades con sincronización en tiempo real.</li>
+          <li><strong>Captura por Voz:</strong> Graba pensamientos y organízalos al instante.</li>
+        </ul>
+        <p>Por favor, activa JavaScript para disfrutar de la experiencia completa de Workspace MiLab.</p>
+      </div>
+    </noscript>
     <div id="app">
+      <div class="sr-only">
+        <h2>Workspace MiLab - Aplicación de Productividad Personal</h2>
+        <p>Organizador integral desarrollado por MiLab. Gestiona listas de compras inteligentes, notas de ideas y tareas diarias con captura por voz y sincronización en la nube.</p>
+      </div>
       <header class="header">
         <div class="header-brand">
           <h1 class="header-title">Workspace</h1>

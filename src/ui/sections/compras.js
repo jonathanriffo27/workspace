@@ -5,7 +5,7 @@ import { renderActionInput } from '../components/helpers.js';
 import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
 import { handlePressStart, handlePressEnd, handlePressMove } from '../components/titleEditor.js';
-import { addItem, deleteItem, toggleCompleted, updateTitle, updateItemField, reorderItem } from '../../services/dataService.js';
+import { addItem, deleteItem, toggleCompleted, updateTitle, updateItemField, reorderItem, addLista, renameLista, deleteLista } from '../../services/dataService.js';
 import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleClickOutside, handleSelectionMove } from '../components/multiSelect.js';
 import { initSortable } from '../components/sortable.js';
 
@@ -13,6 +13,9 @@ let pressTimer = { value: null };
 let categoryPressTimer = null;
 let categoryStartX = 0;
 let categoryStartY = 0;
+let chipPressTimer = null;
+let chipStartX = 0;
+let chipStartY = 0;
 
 
 export function renderComprasSection() {
@@ -20,26 +23,43 @@ export function renderComprasSection() {
   if (!section) return;
 
   const { items, filters } = appState.compras;
-  
-  // Filter logic
-  const filtered = filters.length > 0 ? items.filter(item => filters.includes(item.categoria)) : items;
+  const { items: listas, activeListId } = appState.listas;
+
+  // Filter logic: por categoría y por lista activa
+  const inActiveList = (item) => (activeListId === null ? !item.listId : item.listId === activeListId);
+  const filtered = items.filter(inActiveList).filter(item => filters.length > 0 ? filters.includes(item.categoria) : true);
+  const inListItems = items.filter(inActiveList);
   const sorted = sortComprasItems(filtered);
 
   const counts = {
-    supermercado: items.filter(i => i.categoria === 'supermercado').length,
-    internet: items.filter(i => i.categoria === 'internet').length,
-    farmacia: items.filter(i => i.categoria === 'farmacia').length
+    supermercado: inListItems.filter(i => i.categoria === 'supermercado').length,
+    internet: inListItems.filter(i => i.categoria === 'internet').length,
+    farmacia: inListItems.filter(i => i.categoria === 'farmacia').length
   };
 
   const CATEGORIES = ['supermercado', 'internet', 'farmacia'];
 
   const showEmpty = sorted.length === 0;
   const emptyTitle = filters.length > 0 ? 'Sin resultados' : 'Lista vacía';
-  const emptyText = filters.length > 0 
-    ? 'No hay productos en ' + getCategoryLabel(filters[0]) 
+  const emptyText = filters.length > 0
+    ? 'No hay productos en ' + getCategoryLabel(filters[0])
     : 'Añade productos a tu lista de compras';
   
   section.innerHTML = `
+    <div class="list-selector" id="compras-list-selector">
+      <div class="list-chip ${activeListId === null ? 'active' : ''}" data-list-id="null" data-list-name="Sin lista">
+        <span>Sin lista</span>
+        <span class="list-chip-count">${items.filter(i => !i.listId).length}</span>
+      </div>
+      ${listas.map(lista => `
+        <div class="list-chip ${activeListId === lista.id ? 'active' : ''}" data-list-id="${lista.id}" data-list-name="${lista.nombre}">
+          <span></span>
+          <span class="list-chip-count">${items.filter(i => i.listId === lista.id).length}</span>
+        </div>
+      `).join('')}
+      <div class="list-chip list-chip-add" id="compras-add-list-chip" title="Crear nueva lista">+</div>
+    </div>
+
     <div class="stats-bar">
       ${CATEGORIES.map(cat => `
         <div class="stat-item ${filters.includes(cat) ? 'active' : ''}" data-filter="${cat}">
@@ -79,6 +99,14 @@ export function renderComprasSection() {
       ` : ''}
     </div>
   `;
+
+  // Establecer nombres de listas de forma segura (textContent evita XSS)
+  section.querySelectorAll('#compras-list-selector .list-chip[data-list-id]').forEach(chip => {
+    const id = chip.dataset.listId;
+    if (id === 'null') return;
+    const lista = listas.find(l => l.id === id);
+    if (lista) chip.querySelector('span').textContent = lista.nombre;
+  });
 
   if (sorted.length > 0) {
     const list = section.querySelector('#compras-list');
@@ -162,14 +190,63 @@ function attachComprasEvents() {
     const nombre = input.value.trim();
     if (!nombre) return;
     const categoria = appState.compras.filters.length > 0 ? appState.compras.filters[0] : 'supermercado';
-    if (await addItem('compras', { nombre, categoria, prioridad: false, completado: false })) {
+    const listId = appState.listas.activeListId ?? null;
+    if (await addItem('compras', { nombre, categoria, prioridad: false, completado: false, listId })) {
+        // Limpiar input y re-renderizar para mostrar el item recién añadido.
+        // El subscribe global se salta mientras hay foco en el input, así
+        // que forzamos el render aquí. Tras el render, restauramos el foco
+        // en el input recién creado para que el usuario pueda seguir
+        // añadiendo ítems sin tocar la pantalla.
         input.value = '';
+        renderComprasSection();
+        const newInput = document.getElementById('compras-input');
+        if (newInput) newInput.focus();
         showToast('Producto añadido', 'success');
     }
   };
 
   addBtn.addEventListener('click', handleAdd);
   input.addEventListener('keypress', (e) => { if (e.key === 'Enter') handleAdd(); });
+
+  // --- Selector de listas personalizadas ---
+  const listSelector = section.querySelector('#compras-list-selector');
+
+  listSelector.addEventListener('click', (e) => {
+    const addChip = e.target.closest('#compras-add-list-chip');
+    if (addChip) { createListModal(); return; }
+    const chip = e.target.closest('.list-chip[data-list-id]');
+    if (chip) {
+      const id = chip.dataset.listId;
+      appState.listas.activeListId = id === 'null' ? null : id;
+      renderComprasSection();
+    }
+  });
+
+  // Long-press en chip para gestionar (renombrar / eliminar)
+  const handleChipPressStart = (e) => {
+    const touch = e.touches ? e.touches[0] : e;
+    const chip = e.target.closest('.list-chip[data-list-id]');
+    if (!chip) return;
+    chipStartX = touch.clientX;
+    chipStartY = touch.clientY;
+    const id = chip.dataset.listId;
+    const name = chip.dataset.listName;
+    chipPressTimer = setTimeout(() => manageListModal(id, name), 600);
+  };
+  const handleChipPressMove = (e) => {
+    if (!chipPressTimer) return;
+    const touch = e.touches ? e.touches[0] : e;
+    if (Math.abs(touch.clientX - chipStartX) > 8 || Math.abs(touch.clientY - chipStartY) > 8) {
+      clearTimeout(chipPressTimer); chipPressTimer = null;
+    }
+  };
+  listSelector.addEventListener('mousedown', handleChipPressStart);
+  listSelector.addEventListener('touchstart', handleChipPressStart, { passive: true });
+  listSelector.addEventListener('mousemove', handleChipPressMove);
+  listSelector.addEventListener('touchmove', handleChipPressMove, { passive: true });
+  listSelector.addEventListener('mouseup', () => { clearTimeout(chipPressTimer); chipPressTimer = null; });
+  listSelector.addEventListener('mouseleave', () => { clearTimeout(chipPressTimer); chipPressTimer = null; });
+  listSelector.addEventListener('touchend', () => { clearTimeout(chipPressTimer); chipPressTimer = null; });
 
   const loadMoreBtn = document.getElementById('compras-load-more-btn');
   if (loadMoreBtn) {
@@ -222,8 +299,6 @@ function attachComprasEvents() {
     }
   });
 
-  // Click outside to exit selection mode
-  document.addEventListener('click', (e) => handleClickOutside(e, 'compras'));
 
   statsBar.addEventListener('click', (e) => {
     const statItem = e.target.closest('.stat-item');
@@ -329,6 +404,84 @@ async function changeCategory(id, currentCategory) {
       if (await updateItemField(id, 'compras', 'categoria', action)) {
         showToast('Categoría actualizada', 'success');
       }
+    }
+  });
+}
+
+// Crea una nueva lista personalizada desde el chip [+]
+function createListModal() {
+  const inputHtml = '<input type="text" id="new-list-input" placeholder="Nombre de la lista (ej. Empacar viaje)" maxlength="60" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-secondary);color:var(--text-primary);font-size:16px;">';
+  showModal('Nueva lista', inputHtml, [
+    { label: 'Cancelar', action: 'cancel', primary: false },
+    { label: 'Crear', action: 'create', primary: true }
+  ], async (action) => {
+    if (action !== 'create') return;
+    const inputEl = document.getElementById('new-list-input');
+    const nombre = (inputEl?.value || '').trim();
+    if (!nombre) return;
+    const newId = await addLista(nombre);
+    if (newId) {
+      // Inserción optimista: añade la lista al state local para que el chip
+      // aparezca inmediatamente sin esperar al snapshot (que pudo fallar tras
+      // un error de permisos previo y no reconectarse solo).
+      appState.listas.items.unshift({
+        id: newId,
+        nombre: nombre.charAt(0).toUpperCase() + nombre.slice(1),
+        userId: appState.userId,
+        creadoEn: Date.now()
+      });
+      appState.listas.activeListId = newId;
+      showToast('Lista creada', 'success');
+      renderComprasSection();
+    }
+  });
+}
+
+// Gestiona una lista existente (renombrar / eliminar) tras pulsación larga en su chip
+function manageListModal(id, currentName) {
+  if (id === 'null') {
+    showToast('"Sin lista" no se puede gestionar', 'revert');
+    return;
+  }
+  showModal(currentName, '<p>¿Qué quieres hacer con esta lista?</p>', [
+    { label: 'Renombrar', action: 'rename', primary: false },
+    { label: 'Eliminar', action: 'delete', primary: true },
+    { label: 'Cancelar', action: 'cancel', primary: false }
+  ], async (action) => {
+    if (action === 'rename') {
+      const renameHtml = `<input type="text" id="rename-list-input" value="${currentName.replace(/"/g, '&quot;')}" maxlength="60" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-secondary);color:var(--text-primary);font-size:16px;">`;
+      showModal('Renombrar lista', renameHtml, [
+        { label: 'Cancelar', action: 'cancel', primary: false },
+        { label: 'Guardar', action: 'save', primary: true }
+      ], async (sub) => {
+        if (sub !== 'save') return;
+        const nuevo = (document.getElementById('rename-list-input')?.value || '').trim();
+        if (!nuevo || nuevo === currentName) return;
+        if (await renameLista(id, nuevo)) {
+          const l = appState.listas.items.find(i => i.id === id);
+          if (l) l.nombre = nuevo.charAt(0).toUpperCase() + nuevo.slice(1);
+          showToast('Lista renombrada', 'success');
+          renderComprasSection();
+        }
+      });
+    } else if (action === 'delete') {
+      const count = appState.compras.items.filter(i => i.listId === id).length;
+      const msg = count > 0
+        ? `<p>Tiene ${count} producto(s). Se desvincularán (pasarán a "Sin lista"); no se borrarán.</p><p>¿Eliminar la lista?</p>`
+        : '<p>¿Eliminar esta lista?</p>';
+      showModal('Eliminar lista', msg, [
+        { label: 'Cancelar', action: 'cancel', primary: false },
+        { label: 'Eliminar', action: 'confirm', primary: true }
+      ], async (sub) => {
+        if (sub !== 'confirm') return;
+        if (await deleteLista(id)) {
+          appState.listas.items = appState.listas.items.filter(l => l.id !== id);
+          appState.compras.items.forEach(i => { if (i.listId === id) i.listId = null; });
+          if (appState.listas.activeListId === id) appState.listas.activeListId = null;
+          showToast('Lista eliminada', 'success');
+          renderComprasSection();
+        }
+      });
     }
   });
 }

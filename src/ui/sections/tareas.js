@@ -288,8 +288,6 @@ function attachTareasEvents() {
     }
   });
 
-  // Click outside to exit selection mode
-  document.addEventListener('click', (e) => handleClickOutside(e, 'tareas'));
 
   list.addEventListener('change', async (e) => {
     const dateInput = e.target.closest('.studio-date-input');

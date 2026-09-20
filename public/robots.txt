@@ -1,0 +1,5 @@
+# robots.txt for Workspace MiLab
+User-agent: *
+Allow: /
+
+Sitemap: https://workspace.milab.fun/sitemap.xml

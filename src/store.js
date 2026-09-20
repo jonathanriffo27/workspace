@@ -3,7 +3,8 @@ import { loadFromStorage } from './utils/storage.js';
 const STORAGE_KEYS = {
   compras: 'workspace_compras',
   ideas: 'workspace_ideas',
-  tareas: 'workspace_tareas'
+  tareas: 'workspace_tareas',
+  listas: 'workspace_listas'
 };
 
 export const appState = {
@@ -47,6 +48,15 @@ export const appState = {
     limit: 50,
     hasMore: false
   },
+  // Listas personalizadas (metadatos). El filtrado de ítems por listId se hace en compras.
+  listas: {
+    items: [],
+    activeListId: null,
+    loading: true,
+    hasRendered: false,
+    limit: 50,
+    hasMore: false
+  },
   ui: {
     toast: null,
     modal: null
@@ -82,6 +92,8 @@ export function initStore() {
     appState.compras.items = loadFromStorage(STORAGE_KEYS.compras);
     appState.ideas.items = loadFromStorage(STORAGE_KEYS.ideas);
     appState.tareas.items = loadFromStorage(STORAGE_KEYS.tareas);
+    appState.listas.items = loadFromStorage(STORAGE_KEYS.listas);
+    appState.listas.loading = appState.listas.items.length === 0;
   }
   
   // Expose for debugging and screenshots
@@ -93,7 +105,7 @@ export function initStore() {
 export function loadUserCache(userId, { notifyChange = true } = {}) {
   if (!userId) return;
 
-  const modules = ['compras', 'ideas', 'tareas'];
+  const modules = ['compras', 'ideas', 'tareas', 'listas'];
   modules.forEach((module) => {
     const items = loadFromStorage(`${STORAGE_KEYS[module]}_${userId}`);
     appState[module].items = items;

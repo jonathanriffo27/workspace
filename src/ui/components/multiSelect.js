@@ -8,6 +8,12 @@ let currentSection = null;
 let startX = 0;
 let startY = 0;
 
+// Listener único global para cerrar modo selección al hacer clic fuera sin duplicar en cada render
+document.addEventListener('click', (e) => {
+  handleClickOutside(e, appState.activeTab);
+});
+
+
 export function handleSelectionStart(e, section) {
   const card = e.target.closest('.item-card');
   if (!card) return;

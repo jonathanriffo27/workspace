@@ -75,10 +75,22 @@ function safeToMillis(val) {
 let unsubCompras = null;
 let unsubIdeas = null;
 let unsubTareas = null;
+let unsubListas = null;
 
-export function initComprasSync() {
+const RETRY_DELAYS = [2000, 5000, 10000, 20000, 30000];
+
+function scheduleSequentialRetry(moduleName, retryFn, attempt = 0) {
+  if (attempt >= RETRY_DELAYS.length) return;
+  setTimeout(() => {
+    if (appState.userId) {
+      retryFn(attempt + 1);
+    }
+  }, RETRY_DELAYS[attempt]);
+}
+
+export function initComprasSync(attempt = 0) {
   const userId = appState.userId;
-  if (!userId || unsubCompras) return; // Ya existe o no hay usuario
+  if (!userId || unsubCompras) return;
 
   const qCompras = query(collections.compras, where("userId", "==", userId), orderBy("creadoEn", "desc"), limit(appState.compras.limit));
   unsubCompras = onSnapshot(qCompras, (snapshot) => {
@@ -92,11 +104,15 @@ export function initComprasSync() {
     appState.compras.hasRendered = false;
     saveToStorage(`${STORAGE_KEYS.compras}_${userId}`, appState.compras.items);
     notify();
+  }, (err) => {
+    console.error('[compras] snapshot error:', err);
+    unsubCompras = null;
+    scheduleSequentialRetry('compras', initComprasSync, attempt);
   });
   appState.unsubscribes.push(unsubCompras);
 }
 
-export function initIdeasSync() {
+export function initIdeasSync(attempt = 0) {
   const userId = appState.userId;
   if (!userId || unsubIdeas) return;
 
@@ -112,11 +128,15 @@ export function initIdeasSync() {
     appState.ideas.hasRendered = false;
     saveToStorage(`${STORAGE_KEYS.ideas}_${userId}`, appState.ideas.items);
     notify();
+  }, (err) => {
+    console.error('[ideas] snapshot error:', err);
+    unsubIdeas = null;
+    scheduleSequentialRetry('ideas', initIdeasSync, attempt);
   });
   appState.unsubscribes.push(unsubIdeas);
 }
 
-export function initTareasSync() {
+export function initTareasSync(attempt = 0) {
   const userId = appState.userId;
   if (!userId || unsubTareas) return;
 
@@ -133,8 +153,36 @@ export function initTareasSync() {
     appState.tareas.hasRendered = false;
     saveToStorage(`${STORAGE_KEYS.tareas}_${userId}`, appState.tareas.items);
     notify();
+  }, (err) => {
+    console.error('[tareas] snapshot error:', err);
+    unsubTareas = null;
+    scheduleSequentialRetry('tareas', initTareasSync, attempt);
   });
   appState.unsubscribes.push(unsubTareas);
+}
+
+export function initListasSync(attempt = 0) {
+  const userId = appState.userId;
+  if (!userId || unsubListas) return;
+
+  const qListas = query(collections.listas, where("userId", "==", userId), orderBy("creadoEn", "desc"), limit(appState.listas.limit));
+  unsubListas = onSnapshot(qListas, (snapshot) => {
+    appState.listas.items = snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data(),
+      creadoEn: safeToMillis(doc.data().creadoEn)
+    }));
+    appState.listas.hasMore = snapshot.docs.length === appState.listas.limit;
+    appState.listas.loading = false;
+    appState.listas.hasRendered = false;
+    saveToStorage(`${STORAGE_KEYS.listas}_${userId}`, appState.listas.items);
+    notify();
+  }, (err) => {
+    console.error('[listas] snapshot error:', err);
+    unsubListas = null;
+    scheduleSequentialRetry('listas', initListasSync, attempt);
+  });
+  appState.unsubscribes.push(unsubListas);
 }
 
 export function loadMoreItems(type) {
@@ -147,6 +195,7 @@ export function loadMoreItems(type) {
     if (type === 'compras' && unsubCompras) { unsubCompras(); unsubCompras = null; initComprasSync(); }
     else if (type === 'ideas' && unsubIdeas) { unsubIdeas(); unsubIdeas = null; initIdeasSync(); }
     else if (type === 'tareas' && unsubTareas) { unsubTareas(); unsubTareas = null; initTareasSync(); }
+    else if (type === 'listas' && unsubListas) { unsubListas(); unsubListas = null; initListasSync(); }
   }
 }
 
@@ -162,6 +211,7 @@ export async function initFirestoreSync() {
   unsubCompras = null;
   unsubIdeas = null;
   unsubTareas = null;
+  unsubListas = null;
 
   appState.firestoreInitialized = true;
 
@@ -170,9 +220,19 @@ export async function initFirestoreSync() {
   requestAnimationFrame(() => {
     initComprasSync();
     initTareasSync();
+    initListasSync();
   });
 
   migrateDataIfNecessary(userId).catch((error) => {
     console.error('Error during background migration:', error);
   });
 }
+
+// Helper de emergencia: si el listener de listas quedó muerto por un error de
+// permisos previo al deploy, se puede forzar su reinicialización desde la
+// consola del navegador con `retryListas()`.
+export function retryListas() {
+  if (unsubListas) { unsubListas(); unsubListas = null; }
+  initListasSync();
+}
+window.retryListas = retryListas;
