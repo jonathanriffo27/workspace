@@ -13,7 +13,9 @@ import {
 } from "../utils/formatting.js";
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { Capacitor } from '@capacitor/core';
 
+// --- Estado del camino nativo (plugin de Capacitor) ---
 let isRecording = false;
 let isStarting = false;
 let voiceTimer = null;
@@ -26,17 +28,45 @@ const TIMEOUT_MS = 25000;
 const MAX_RECORDING_MS = 20000;
 const STOP_TIMEOUT_MS = 1500;
 
-export async function initVoiceCapture() {
+export function initVoiceCapture() {
+  if (Capacitor.isNativePlatform()) {
+    initNativeVoiceCapture();
+  } else {
+    initWebVoiceCapture();
+  }
+}
+
+function handleFinalText(text) {
+  const container = document.getElementById('toast-container');
+  if (container) {
+    processingToast = document.createElement('div');
+    processingToast.className = 'toast info processing';
+    processingToast.innerHTML = `
+      <span class="toast-icon">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent-primary)" stroke-width="2.5" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9" stroke-opacity="0.25"/>
+          <path d="M12 3a9 9 0 0 1 9 9" stroke-dasharray="40 100"/>
+        </svg>
+      </span>
+      <span class="toast-message">Procesando audio...</span>
+    `;
+    container.appendChild(processingToast);
+  }
+  processVoiceCapture(text);
+}
+
+// ---------------------------------------------------------------------------
+// App nativa (Android/iOS): plugin de reconocimiento de voz de Capacitor
+// ---------------------------------------------------------------------------
+function initNativeVoiceCapture() {
   const overlay = document.getElementById('voice-overlay');
   const transcriptEl = document.getElementById('voice-transcript');
   const ideasNav = document.querySelector('.nav-item[data-tab="ideas"]');
   let lastTranscript = '';
+  let stopping = false;
   const availabilityPromise = SpeechRecognition.available()
     .then((availability) => !!availability?.available)
-    .catch((error) => {
-      console.error('Error checking speech recognition availability:', error);
-      return false;
-    });
+    .catch(() => false);
 
   if (!ideasNav) return;
 
@@ -167,52 +197,37 @@ export async function initVoiceCapture() {
   };
 
   const stopRecording = async () => {
-    if (!isRecording) return;
-
-    // Ocultar overlay e indicadores visuales de inmediato al levantar el dedo
-    overlay?.classList.remove('active');
-    ideasNav?.classList.remove('recording');
-    ideasNav?.classList.remove('preparing');
-
-    await stopSpeechRecognitionSafely();
-    await new Promise(resolve => setTimeout(resolve, 250));
-
-    const text = (lastTranscript || (
-      transcriptEl?.dataset.hasContent === 'true' ? transcriptEl.textContent.trim() : ''
-    )).trim();
-
-    await removePartialResultsListener();
-    resetVoiceUi();
-
+    if (!isRecording || stopping) return;
+    stopping = true;
     try {
-      await Haptics.impact({ style: ImpactStyle.Light });
-    } catch (error) {
-      // La vibración es opcional y puede fallar según dispositivo/permisos.
-    }
+      // Ocultar overlay e indicadores visuales de inmediato al levantar el dedo
+      overlay?.classList.remove('active');
+      ideasNav?.classList.remove('recording');
+      ideasNav?.classList.remove('preparing');
 
-    if (text && text.length > 1) {
-      handleFinalText(text);
+      await stopSpeechRecognitionSafely();
+      await new Promise(resolve => setTimeout(resolve, 250));
+
+      const text = (lastTranscript || (
+        transcriptEl?.dataset.hasContent === 'true' ? transcriptEl.textContent.trim() : ''
+      )).trim();
+
+      await removePartialResultsListener();
+      resetVoiceUi();
+
+      try {
+        await Haptics.impact({ style: ImpactStyle.Light });
+      } catch (error) {
+        // La vibración es opcional y puede fallar según dispositivo/permisos.
+      }
+
+      if (text && text.length > 1) {
+        handleFinalText(text);
+      }
+    } finally {
+      stopping = false;
     }
   };
-
-  function handleFinalText(text) {
-    const container = document.getElementById('toast-container');
-    if (container) {
-      processingToast = document.createElement('div');
-      processingToast.className = 'toast info processing';
-      processingToast.innerHTML = `
-        <span class="toast-icon">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent-primary)" stroke-width="2.5" stroke-linecap="round">
-            <circle cx="12" cy="12" r="9" stroke-opacity="0.25"/>
-            <path d="M12 3a9 9 0 0 1 9 9" stroke-dasharray="40 100"/>
-          </svg>
-        </span>
-        <span class="toast-message">Procesando audio...</span>
-      `;
-      container.appendChild(processingToast);
-    }
-    processVoiceCapture(text);
-  }
 
   ideasNav.addEventListener('touchstart', () => {
     touchStartedOnIdeasNav = true;
@@ -242,6 +257,141 @@ export async function initVoiceCapture() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Web: Web Speech API del navegador
+// Restaurado de la implementación que funcionaba antes del commit 303ed0a
+// ---------------------------------------------------------------------------
+function initWebVoiceCapture() {
+  const WebSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!WebSpeechRecognition) return;
+
+  const overlay = document.getElementById('voice-overlay');
+  const transcriptEl = document.getElementById('voice-transcript');
+  const ideasNav = document.querySelector('.nav-item[data-tab="ideas"]');
+
+  if (!ideasNav) return;
+
+  // Una única instancia reutilizada entre capturas (como en la versión original).
+  const recognition = new WebSpeechRecognition();
+  recognition.lang = 'es-ES';
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  let webRecording = false;
+  let webVoiceTimer = null;
+  let webStopTimer = null;
+  let webTouchStarted = false;
+
+  const hideWebUi = () => {
+    clearTimeout(webStopTimer);
+    webStopTimer = null;
+    webRecording = false;
+    ideasNav.classList.remove('preparing');
+    ideasNav.classList.remove('recording');
+    overlay?.classList.remove('active');
+  };
+
+  const startRecording = () => {
+    if (webRecording) return;
+    try {
+      try { recognition.stop(); } catch (e) {}
+      
+      // Feedback de carga sutil en el botón
+      ideasNav.classList.add('preparing');
+      
+      recognition.start();
+    } catch (e) {
+      console.error('Error starting voice capture:', e);
+      ideasNav.classList.remove('preparing');
+      showToast('Error al iniciar micrófono', 'error');
+    }
+  };
+
+  const stopRecording = () => {
+    if (!webRecording) return;
+    try { recognition.stop(); } catch (e) {}
+    hideWebUi();
+  };
+
+  recognition.onstart = () => {
+    // Si el usuario ya soltó el botón mientras iniciaba, cancelar de inmediato.
+    if (!webTouchStarted) {
+      try { recognition.stop(); } catch (e) {}
+      hideWebUi();
+      return;
+    }
+
+    webRecording = true;
+    ideasNav.classList.remove('preparing');
+    ideasNav.classList.add('recording');
+    overlay?.classList.add('active');
+    if (transcriptEl) {
+      transcriptEl.textContent = 'Habla ahora...';
+      delete transcriptEl.dataset.hasContent;
+    }
+    if ('vibrate' in navigator) navigator.vibrate(50);
+
+    webStopTimer = setTimeout(() => {
+      if (webRecording) stopRecording();
+    }, MAX_RECORDING_MS);
+  };
+
+  recognition.onresult = (event) => {
+    let interimTranscript = '';
+    let finalTranscript = '';
+    for (let i = event.resultIndex; i < event.results.length; ++i) {
+      if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript;
+      else interimTranscript += event.results[i][0].transcript;
+    }
+    const resultText = finalTranscript || interimTranscript;
+    if (resultText && transcriptEl) {
+      transcriptEl.textContent = resultText;
+      transcriptEl.dataset.hasContent = 'true';
+    }
+  };
+
+  recognition.onerror = (event) => {
+    const code = event?.error;
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      showToast('Permiso de micrófono denegado', 'error');
+    }
+    hideWebUi();
+  };
+
+  recognition.onend = () => {
+    const text = transcriptEl?.dataset.hasContent === 'true' ? transcriptEl.textContent.trim() : '';
+    hideWebUi();
+    if (transcriptEl) delete transcriptEl.dataset.hasContent;
+
+    if (text && text.length > 1) {
+      handleFinalText(text);
+    }
+  };
+
+  ideasNav.addEventListener('mousedown', () => {
+    webTouchStarted = true;
+    webVoiceTimer = setTimeout(startRecording, LONG_PRESS_DURATION);
+  });
+  ideasNav.addEventListener('touchstart', () => {
+    webTouchStarted = true;
+    webVoiceTimer = setTimeout(startRecording, LONG_PRESS_DURATION);
+  }, { passive: true });
+  window.addEventListener('mouseup', () => {
+    clearTimeout(webVoiceTimer);
+    if (webRecording) stopRecording();
+    webTouchStarted = false;
+  });
+  window.addEventListener('touchend', () => {
+    clearTimeout(webVoiceTimer);
+    if (webRecording) stopRecording();
+    webTouchStarted = false;
+  });
+  window.addEventListener('touchcancel', () => {
+    clearTimeout(webVoiceTimer);
+    if (webRecording) stopRecording();
+    webTouchStarted = false;
+  });
+}
 
 async function processVoiceCapture(text) {
   if (!appState.userId) {
