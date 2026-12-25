@@ -481,51 +481,72 @@ async function processVoiceCapture(text) {
   if (statusEl) statusEl.textContent = 'Analizando con IA...';
   if (overlay) overlay.classList.add('analyzing');
 
+  const inCustomIdeasList = appState.activeTab === 'ideas' && appState.ideas.filter === 'lista';
+
   try {
-    const result = await categorizeWithLLM(text);
-    if (timedOut) return;
+    let items = [];
+    let mainModule = 'ideas';
 
-    const module = result.category || result.module || 'ideas';
+    if (inCustomIdeasList) {
+      const listTitles = await extractCustomListItems(text);
+      if (timedOut) return;
 
-    let itemsRaw = result.items || result.titles || result.products || result.elements;
+      items = listTitles
+        .map((raw) => cleanVoiceText(String(raw || '').trim()))
+        .filter(Boolean)
+        .map((title) => ({
+          module: 'ideas',
+          subcat: null,
+          title,
+          notes: '',
+          tipo: 'lista'
+        }));
+    } else {
+      const result = await categorizeWithLLM(text);
+      if (timedOut) return;
 
-    if (!Array.isArray(itemsRaw) || itemsRaw.length === 0) {
-      itemsRaw = splitIntoItems(text, module);
-    } else if (itemsRaw.length === 1 && typeof itemsRaw[0] === 'string' && hasMultipleItems(itemsRaw[0], module)) {
-      itemsRaw = splitIntoItems(itemsRaw[0], module);
-    }
+      const module = result.category || result.module || 'ideas';
 
-    const getDefaultSubcat = (mod) => {
-      if (mod === 'compras') return 'supermercado';
-      if (mod === 'tareas') return null;
-      return null;
-    };
+      let itemsRaw = result.items || result.titles || result.products || result.elements;
 
-    const items = itemsRaw.map(item => {
-      const title = typeof item === 'string' ? item : (item.title || item.name || item.product || '');
-      let notes = typeof item === 'object' ? (item.notes || item.detail || item.description || '') : '';
-      if (!title) return null;
-
-      // Para ideas: usar el resumen de la IA como título y guardar texto original en notas
-      if (module === 'ideas') {
-        const finalTitle = typeof item === 'object' && item.title ? item.title : title;
-        return { 
-          module, 
-          subcat: null, 
-          title: cleanVoiceText(finalTitle),
-          notes: text.trim() // Siempre guardamos el original completo
-        };
+      if (!Array.isArray(itemsRaw) || itemsRaw.length === 0) {
+        itemsRaw = splitIntoItems(text, module);
+      } else if (itemsRaw.length === 1 && typeof itemsRaw[0] === 'string' && hasMultipleItems(itemsRaw[0], module)) {
+        itemsRaw = splitIntoItems(itemsRaw[0], module);
       }
 
-      return { 
-        module, 
-        subcat: result.subcat || getDefaultSubcat(module), 
-        title: cleanVoiceText(title),
-        notes: notes.trim() || ''
+      const getDefaultSubcat = (mod) => {
+        if (mod === 'compras') return 'supermercado';
+        if (mod === 'tareas') return null;
+        return null;
       };
-    }).filter(Boolean);
 
-    let mainModule = items[0]?.module || 'ideas';
+      items = itemsRaw.map(item => {
+        const title = typeof item === 'string' ? item : (item.title || item.name || item.product || '');
+        let notes = typeof item === 'object' ? (item.notes || item.detail || item.description || '') : '';
+        if (!title) return null;
+
+        // Para ideas: usar el resumen de la IA como título y guardar texto original en notas
+        if (module === 'ideas') {
+          const finalTitle = typeof item === 'object' && item.title ? item.title : title;
+          return { 
+            module, 
+            subcat: null, 
+            title: cleanVoiceText(finalTitle),
+            notes: text.trim() // Siempre guardamos el original completo
+          };
+        }
+
+        return { 
+          module, 
+          subcat: result.subcat || getDefaultSubcat(module), 
+          title: cleanVoiceText(title),
+          notes: notes.trim() || ''
+        };
+      }).filter(Boolean);
+
+      mainModule = items[0]?.module || 'ideas';
+    }
 
     let currentMinPos = {
       compras: appState.compras?.items?.reduce((min, i) => {
@@ -543,7 +564,7 @@ async function processVoiceCapture(text) {
     };
 
     const nowMs = Date.now();
-    const writePromises = items.filter(i => i.title).map(({ module, subcat, title, notes }) => {
+    const writePromises = items.filter(i => i.title).map(({ module, subcat, title, notes, tipo }) => {
       const docRef = doc(collections[module]);
       if (module === 'compras') {
         currentMinPos.compras -= 1;
@@ -558,6 +579,7 @@ async function processVoiceCapture(text) {
       } else {
         currentMinPos.ideas -= 1;
         const data = { titulo: title, notas: notes || '', prioridad: false, posicion: currentMinPos.ideas, archivada: false, userId: appState.userId };
+        if (tipo === 'lista') data.tipo = 'lista';
         appState.ideas.items.unshift({ id: docRef.id, ...data, creadoEn: nowMs });
         return setDoc(docRef, { ...data, creadoEn: serverTimestamp() });
       }
@@ -588,9 +610,12 @@ async function processVoiceCapture(text) {
     }
     if (statusEl) statusEl.textContent = 'Escuchando...';
 
-    const message = items.length === 1 ? `Añadido a ${mainModule}` : `${items.length} elementos añadidos`;
+    const targetLabel = inCustomIdeasList ? 'la lista' : mainModule;
+    const message = items.length === 1 ? `Añadido a ${targetLabel}` : `${items.length} elementos añadidos`;
     showVoiceToast(message, text, mainModule, null);
-    switchTab(mainModule);
+    if (!inCustomIdeasList) {
+      switchTab(mainModule);
+    }
   } catch (err) {
     console.error('Error processing voice capture:', err);
     clearTimeout(timeoutId);
@@ -604,6 +629,56 @@ async function processVoiceCapture(text) {
       overlay.classList.remove('active');
     }
     if (statusEl) statusEl.textContent = 'Escuchando...';
+  }
+}
+
+function splitCustomListItems(text) {
+  const cleaned = cleanVoiceText(text);
+  const parts = cleaned
+    .split(/(?:\s*[;,]\s*|\s*\.\s+|\n+|\s+y\s+|\s+e\s+|\s+además\s+de\s+)/gi)
+    .map((p) => cleanVoiceText(p))
+    .filter(Boolean);
+  return parts.length > 0 ? parts : [cleaned];
+}
+
+async function extractCustomListItems(text) {
+  const API_KEY = import.meta.env.VITE_OPENROUTER_API_KEY;
+  if (!API_KEY || !navigator.onLine) return splitCustomListItems(text);
+
+  const controller = new AbortController();
+  const fetchTimeout = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
+
+  try {
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${API_KEY}`, "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: "openrouter/free",
+        messages: [{
+          role: "system",
+          content: "You extract items for a single multipurpose personal list. Return ONLY a JSON object {items: ['Item 1', 'Item 2', ...]}. Split items separated by commas, 'y', 'e', or distinct items listed together, while keeping multi-word item names intact (e.g., 'saco de dormir y linterna led' -> ['Saco de dormir', 'Linterna led'])."
+        }, {
+          role: "user",
+          content: `Extract list items from: "${text}"`
+        }]
+      })
+    });
+    if (!response.ok) throw new Error(`OpenRouter HTTP ${response.status}`);
+    const data = await response.json();
+    const content = data.choices?.[0]?.message?.content;
+    if (!content) throw new Error("Empty LLM response");
+    const jsonMatch = content.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error("No JSON found");
+    const result = JSON.parse(jsonMatch[0]);
+    if (Array.isArray(result.items) && result.items.length > 0) {
+      return result.items.map((item) => typeof item === 'string' ? item : (item?.title || item?.name || '')).filter(Boolean);
+    }
+    return splitCustomListItems(text);
+  } catch (e) {
+    return splitCustomListItems(text);
+  } finally {
+    clearTimeout(fetchTimeout);
   }
 }
 

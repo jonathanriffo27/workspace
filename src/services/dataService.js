@@ -227,16 +227,16 @@ function updateStatsBar(type) {
     if (doneEl) doneEl.textContent = archivedTareas;
     if (pendingEl) pendingEl.textContent = pendingTareas;
   } else if (type === 'ideas') {
-    const totalIdeas = items.length;
-    const archivedIdeas = items.filter(i => i.archivada).length;
+    const regularIdeas = items.filter(i => i.tipo !== 'lista');
+    const listItems = items.filter(i => i.tipo === 'lista');
 
-    const totalEl = statsBar.querySelector('.stat-item:nth-child(1) .stat-value');
-    const doneEl = statsBar.querySelector('.stat-item:nth-child(2) .stat-value');
-    const pendingEl = statsBar.querySelector('.stat-item:nth-child(3) .stat-value');
+    const totalEl = statsBar.querySelector('[data-filter="todas"] .stat-value');
+    const listEl = statsBar.querySelector('[data-filter="lista"] .stat-value');
+    const pendingEl = statsBar.querySelector('[data-filter="pendientes"] .stat-value');
 
-    if (totalEl) totalEl.textContent = totalIdeas;
-    if (doneEl) doneEl.textContent = archivedIdeas;
-    if (pendingEl) pendingEl.textContent = totalIdeas - archivedIdeas;
+    if (totalEl) totalEl.textContent = regularIdeas.length;
+    if (listEl) listEl.textContent = listItems.length;
+    if (pendingEl) pendingEl.textContent = regularIdeas.filter(i => !i.archivada).length;
   }
 }
 
@@ -367,10 +367,13 @@ export async function moveItemsBatch(ids, fromType, toType) {
       else newItem.completado = isDone;
 
       if (toType !== 'compras') {
-        newItem.notas = item.notas || '';
+        newItem.notas = (toType === 'ideas' && appState.ideas.filter === 'lista') ? '' : (item.notas || '');
       }
 
       newItem.prioridad = toType === 'tareas' ? null : false;
+      if (toType === 'ideas' && appState.ideas.filter === 'lista') {
+        newItem.tipo = 'lista';
+      }
       if (toType === 'compras') newItem.categoria = 'supermercado';
       if (toType === 'tareas') {
         newItem.fechaLimite = null;
