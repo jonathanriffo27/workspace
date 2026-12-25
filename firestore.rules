@@ -1,0 +1,56 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Función auxiliar: verifica que el usuario está autenticado y es dueño del documento
+    function esAutenticado() {
+      return request.auth != null;
+    }
+
+    function esPropietario() {
+      return request.auth.uid == resource.data.userId;
+    }
+
+    function esPropietarioNuevo() {
+      return request.auth.uid == request.resource.data.userId;
+    }
+
+    // Colección: compras
+    match /compras/{docId} {
+      allow read:   if esAutenticado() && esPropietario();
+      allow create: if esAutenticado() && esPropietarioNuevo();
+      allow update: if esAutenticado() && esPropietario() && esPropietarioNuevo();
+      allow delete: if esAutenticado() && esPropietario();
+    }
+
+    // Colección: ideas
+    match /ideas/{docId} {
+      allow read:   if esAutenticado() && esPropietario();
+      allow create: if esAutenticado() && esPropietarioNuevo();
+      allow update: if esAutenticado() && esPropietario() && esPropietarioNuevo();
+      allow delete: if esAutenticado() && esPropietario();
+    }
+
+    // Colección: tareas
+    match /tareas/{docId} {
+      allow read:   if esAutenticado() && esPropietario();
+      allow create: if esAutenticado() && esPropietarioNuevo();
+      allow update: if esAutenticado() && esPropietario() && esPropietarioNuevo();
+      allow delete: if esAutenticado() && esPropietario();
+    }
+
+    // Colección: listas (metadatos de listas personalizadas)
+    match /listas/{docId} {
+      allow read:   if esAutenticado() && esPropietario();
+      allow create: if esAutenticado() && esPropietarioNuevo();
+      allow update: if esAutenticado() && esPropietario() && esPropietarioNuevo();
+      allow delete: if esAutenticado() && esPropietario();
+    }
+
+    // Denegar todo lo demás por defecto
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,5 +1,4 @@
 import { Capacitor } from '@capacitor/core';
-import { App as CapacitorApp } from '@capacitor/app';
 import { archiveCompletedTasks } from './dataService.js';
 
 const ARCHIVE_HOUR = 3;
@@ -132,16 +131,21 @@ export function initTaskArchiver(userId) {
   document.addEventListener('visibilitychange', visibilityHandler);
 
   if (Capacitor.isNativePlatform()) {
-    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) {
-        checkAndReschedule();
-      }
-    }).then((listener) => {
-      if (activeUserId === userId) {
-        appStateListener = listener;
-      } else {
-        listener.remove?.().catch(() => {});
-      }
-    }).catch(() => {});
+    import('@capacitor/app')
+      .then(({ App: CapacitorApp }) =>
+        CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) {
+            checkAndReschedule();
+          }
+        })
+      )
+      .then((listener) => {
+        if (activeUserId === userId) {
+          appStateListener = listener;
+        } else {
+          listener?.remove?.().catch(() => {});
+        }
+      })
+      .catch(() => {});
   }
 }

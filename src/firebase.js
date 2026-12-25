@@ -19,7 +19,6 @@ import {
 } from "firebase/auth";
 
 import { Capacitor } from '@capacitor/core';
-import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 
 /**
  * REEMPLAZA ESTA CONFIGURACIÓN CON TU PROPIA CONFIGURACIÓN DE FIREBASE
@@ -55,6 +54,7 @@ const googleProvider = new GoogleAuthProvider();
 
 export async function signInWithGoogle() {
   if (Capacitor.isNativePlatform()) {
+    const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
     const result = await FirebaseAuthentication.signInWithGoogle({
       useCredentialManager: false
     });
@@ -74,6 +74,7 @@ export async function signInWithGoogle() {
 export async function signOutUser() {
   if (Capacitor.isNativePlatform()) {
     try {
+      const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
       await FirebaseAuthentication.signOut();
     } catch (error) {
       console.warn('Native FirebaseAuthentication signOut failed:', error);

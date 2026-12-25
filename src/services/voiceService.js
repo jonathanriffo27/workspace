@@ -12,10 +12,7 @@ import {
   splitIntoItems,
   hasMultipleItems
 } from "../utils/formatting.js";
-import { SpeechRecognition } from '@capacitor-community/speech-recognition';
-import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { Capacitor } from '@capacitor/core';
-import { App as CapacitorApp } from '@capacitor/app';
 
 let isRecording = false;
 let isStarting = false;
@@ -83,10 +80,18 @@ function handleFinalText(text) {
 // ---------------------------------------------------------------------------
 // App nativa (Android/iOS): plugin de reconocimiento de voz de Capacitor
 // ---------------------------------------------------------------------------
-function initNativeVoiceCapture() {
+async function initNativeVoiceCapture() {
   const overlay = document.getElementById('voice-overlay');
   const transcriptEl = document.getElementById('voice-transcript');
   const ideasNav = document.querySelector('.nav-item[data-tab="ideas"]');
+  if (!ideasNav) return;
+
+  const [{ SpeechRecognition }, { Haptics, ImpactStyle }, { App: CapacitorApp }] = await Promise.all([
+    import('@capacitor-community/speech-recognition'),
+    import('@capacitor/haptics'),
+    import('@capacitor/app')
+  ]);
+
   let lastTranscript = '';
   let stopping = false;
   const availabilityPromise = SpeechRecognition.available()
@@ -95,8 +100,6 @@ function initNativeVoiceCapture() {
       console.error('Error checking speech recognition availability:', error);
       return false;
     });
-
-  if (!ideasNav) return;
 
   const resetVoiceUi = () => {
     clearTimeout(voiceTimer);

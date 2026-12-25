@@ -6,9 +6,6 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "./firebase.js";
 import { appState, initStore, loadUserCache, subscribe } from "./store.js";
 import { Capacitor } from '@capacitor/core';
-import { App as CapacitorApp } from '@capacitor/app';
-import { StatusBar, Style } from '@capacitor/status-bar';
-import { Keyboard } from '@capacitor/keyboard';
 import {
   showLoginScreen,
   hideLoginScreen,
@@ -77,6 +74,7 @@ import { clearSelection, handleClickOutside, isSelectionActive } from "./ui/comp
 
     if (Capacitor.isNativePlatform()) {
       try {
+        const { StatusBar, Style } = await import('@capacitor/status-bar');
         await StatusBar.setStyle({
           style: theme === 'light' ? Style.Light : Style.Dark
         });
@@ -131,63 +129,69 @@ import { clearSelection, handleClickOutside, isSelectionActive } from "./ui/comp
 
   function initKeyboard() {
     if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') {
-      Keyboard.setAccessoryBarVisible({ isVisible: true }).catch(() => {});
+      import('@capacitor/keyboard')
+        .then(({ Keyboard }) => Keyboard.setAccessoryBarVisible({ isVisible: true }))
+        .catch(() => {});
     }
   }
 
   function initAndroidBackButton() {
     if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
 
-    CapacitorApp.addListener('backButton', ({ canGoBack }) => {
-      if (isVoiceCaptureActive()) {
-        cancelVoiceCapture();
-        return;
-      }
+    import('@capacitor/app')
+      .then(({ App: CapacitorApp }) =>
+        CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+          if (isVoiceCaptureActive()) {
+            cancelVoiceCapture();
+            return;
+          }
 
-      if (document.querySelector('.modal-overlay.active')) {
-        closeModal();
-        return;
-      }
+          if (document.querySelector('.modal-overlay.active')) {
+            closeModal();
+            return;
+          }
 
-      const accountMenu = document.querySelector('.account-menu');
-      const accountTrigger = document.querySelector('.account-trigger');
-      if (accountMenu && !accountMenu.hidden) {
-        accountMenu.hidden = true;
-        accountTrigger?.setAttribute('aria-expanded', 'false');
-        return;
-      }
+          const accountMenu = document.querySelector('.account-menu');
+          const accountTrigger = document.querySelector('.account-trigger');
+          if (accountMenu && !accountMenu.hidden) {
+            accountMenu.hidden = true;
+            accountTrigger?.setAttribute('aria-expanded', 'false');
+            return;
+          }
 
-      if (isSelectionActive(appState.activeTab)) {
-        clearSelection(appState.activeTab);
-        return;
-      }
+          if (isSelectionActive(appState.activeTab)) {
+            clearSelection(appState.activeTab);
+            return;
+          }
 
-      const activeSection = document.getElementById(`${appState.activeTab}-section`);
-      const expandedCard = activeSection?.querySelector('.item-card.expanded');
-      if (expandedCard) {
-        expandedCard.classList.remove('expanded');
-        return;
-      }
+          const activeSection = document.getElementById(`${appState.activeTab}-section`);
+          const expandedCard = activeSection?.querySelector('.item-card.expanded');
+          if (expandedCard) {
+            expandedCard.classList.remove('expanded');
+            return;
+          }
 
-      const editingEl = document.querySelector('.item-text.is-editing');
-      if (editingEl) {
-        editingEl.blur();
-        return;
-      }
+          const editingEl = document.querySelector('.item-text.is-editing');
+          if (editingEl) {
+            editingEl.blur();
+            return;
+          }
 
-      if (appState.activeTab !== 'ideas') {
-        switchTab('ideas');
-        return;
-      }
+          if (appState.activeTab !== 'ideas') {
+            switchTab('ideas');
+            return;
+          }
 
-      if (canGoBack) {
-        window.history.back();
-      } else {
-        CapacitorApp.minimizeApp().catch(() => {});
-      }
-    }).catch((err) => {
-      console.warn('Error registering Android backButton listener:', err);
-    });
+          if (canGoBack) {
+            window.history.back();
+          } else {
+            CapacitorApp.minimizeApp().catch(() => {});
+          }
+        })
+      )
+      .catch((err) => {
+        console.warn('Error registering Android backButton listener:', err);
+      });
   }
 
   function initializeApp() {

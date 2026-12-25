@@ -1,6 +1,4 @@
 import { Capacitor } from '@capacitor/core';
-import { Share } from '@capacitor/share';
-import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { formatDate } from './formatting.js';
 import { showToast } from '../ui/components/toast.js';
 
@@ -62,10 +60,12 @@ export async function shareListItems(items, { title = 'Lista', preferPending = t
 
   if (Capacitor.isNativePlatform()) {
     try {
+      const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
       await Haptics.impact({ style: ImpactStyle.Light });
     } catch (e) {}
 
     try {
+      const { Share } = await import('@capacitor/share');
       await Share.share({
         title,
         text,
