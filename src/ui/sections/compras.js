@@ -19,9 +19,6 @@ export function renderComprasSection() {
   const section = document.getElementById('compras-section');
   if (!section) return;
 
-  const prevList = section.querySelector('#compras-list');
-  const prevScrollTop = prevList ? prevList.scrollTop : 0;
-
   const { items, filters } = appState.compras;
   
   // Filter logic
@@ -36,56 +33,74 @@ export function renderComprasSection() {
 
   const CATEGORIES = ['supermercado', 'internet', 'farmacia'];
 
+  let list = section.querySelector('#compras-list');
+  const isInitialShell = !list;
+
+  if (isInitialShell) {
+    section.innerHTML = `
+      <div class="stats-bar">
+        ${CATEGORIES.map(cat => `
+          <div class="stat-item ${filters.includes(cat) ? 'active' : ''}" data-filter="${cat}">
+            <span class="stat-value">${counts[cat]}</span>
+            <span class="stat-label">${getCategoryLabel(cat)}</span>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="input-wrapper">
+        ${renderActionInput('compras-input', 'Escribe un nuevo producto...')}
+      </div>
+
+      <div class="items-list" id="compras-list"></div>
+    `;
+    list = section.querySelector('#compras-list');
+  } else {
+    // Actualizar solo stats-bar sin destruir el input superior
+    CATEGORIES.forEach(cat => {
+      const statEl = section.querySelector(`.stats-bar .stat-item[data-filter="${cat}"]`);
+      if (statEl) {
+        statEl.classList.toggle('active', filters.includes(cat));
+        const valEl = statEl.querySelector('.stat-value');
+        if (valEl) valEl.textContent = counts[cat];
+      }
+    });
+  }
+
+  const prevScrollTop = list.scrollTop;
   const showEmpty = sorted.length === 0;
   const emptyTitle = filters.length > 0 ? 'Sin resultados' : 'Lista vacía';
   const emptyText = filters.length > 0 
     ? 'No hay productos en ' + getCategoryLabel(filters[0]) 
     : 'Añade productos a tu lista de compras';
-  
-  section.innerHTML = `
-    <div class="stats-bar">
-      ${CATEGORIES.map(cat => `
-        <div class="stat-item ${filters.includes(cat) ? 'active' : ''}" data-filter="${cat}">
-          <span class="stat-value">${counts[cat]}</span>
-          <span class="stat-label">${getCategoryLabel(cat)}</span>
-        </div>
-      `).join('')}
-    </div>
 
-    <div class="input-wrapper">
-      ${renderActionInput('compras-input', 'Escribe un nuevo producto...')}
-    </div>
+  list.replaceChildren();
 
-    <div class="items-list" id="compras-list">
-      ${appState.compras.loading && sorted.length === 0 ? `
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div><div class="skeleton-badge"></div></div>
+  if (appState.compras.loading && sorted.length === 0) {
+    list.innerHTML = `
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div><div class="skeleton-badge"></div></div>
+      </div>
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div><div class="skeleton-badge"></div></div>
+      </div>
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div><div class="skeleton-badge"></div></div>
+      </div>
+    `;
+  } else if (showEmpty) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M3 3h18v18H3zM9 21V9h6v12M9 9h6M9 9v0M15 9v0" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div><div class="skeleton-badge"></div></div>
-        </div>
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div><div class="skeleton-badge"></div></div>
-        </div>
-      ` : ''}
-      ${showEmpty && !(appState.compras.loading && sorted.length === 0) ? `
-        <div class="empty-state">
-          <div class="empty-icon">
-            <svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M3 3h18v18H3zM9 21V9h6v12M9 9h6M9 9v0M15 9v0" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-          <h3 class="empty-title">${emptyTitle}</h3>
-          <p class="empty-text">${emptyText}</p>
-        </div>
-      ` : ''}
-    </div>
-  `;
-
-  if (sorted.length > 0) {
-    const list = section.querySelector('#compras-list');
-
+        <h3 class="empty-title">${emptyTitle}</h3>
+        <p class="empty-text">${emptyText}</p>
+      </div>
+    `;
+  } else {
     sorted.forEach(item => {
       const card = document.createElement('div');
       const noAnimateClass = appState.compras.hasRendered ? 'no-animate' : '';
@@ -148,14 +163,33 @@ export function renderComprasSection() {
     appState.compras.hasRendered = true;
   }
 
-  // Initialize gesture reordering
-  initSortable('compras-list', 'compras', () => {
-    const { items, filters } = appState.compras;
-    const filtered = filters.length > 0 ? items.filter(item => filters.includes(item.categoria)) : items;
-    return sortComprasItems(filtered);
+  if (isInitialShell) {
+    // Initialize gesture reordering once on persistent list
+    initSortable('compras-list', 'compras', () => {
+      const { items, filters } = appState.compras;
+      const filtered = filters.length > 0 ? items.filter(item => filters.includes(item.categoria)) : items;
+      return sortComprasItems(filtered);
+    });
+
+    attachComprasEvents();
+  }
+
+  // Restore selection state on items
+  list.querySelectorAll('.item-card').forEach(card => {
+    if (appState.compras.selectedItems.has(card.dataset.id)) {
+      card.classList.add('selected');
+    }
   });
 
-  attachComprasEvents();
+  if (appState.compras.selectionMode || appState.compras.selectedItems.size > 0) {
+    list.classList.add('selection-mode-active');
+  } else {
+    list.classList.remove('selection-mode-active');
+  }
+
+  if (isSelectionActive('compras')) {
+    renderSelectionBar('compras');
+  }
 }
 
 function attachComprasEvents() {
@@ -165,28 +199,40 @@ function attachComprasEvents() {
   const list = document.getElementById('compras-list');
   const statsBar = section.querySelector('.stats-bar');
 
+  let isAdding = false;
   const handleAdd = async () => {
+    if (isAdding) return;
     const nombre = input.value.trim();
     if (!nombre) return;
+    isAdding = true;
+    input.value = '';
     const categoria = appState.compras.filters.length > 0 ? appState.compras.filters[0] : 'supermercado';
-    if (await addItem('compras', { nombre, categoria, prioridad: false, completado: false })) {
-        input.value = '';
+    try {
+      if (await addItem('compras', { nombre, categoria, prioridad: false, completado: false })) {
         showToast('Producto añadido', 'success');
+      } else if (!input.value) {
+        input.value = nombre;
+      }
+    } finally {
+      isAdding = false;
     }
   };
 
   addBtn.addEventListener('click', handleAdd);
-  input.addEventListener('keypress', (e) => { if (e.key === 'Enter') handleAdd(); });
-
-  const loadMoreBtn = document.getElementById('compras-load-more-btn');
-  if (loadMoreBtn) {
-    loadMoreBtn.addEventListener('click', async () => {
-      const { loadMoreItems } = await import('../../services/firebaseSync.js');
-      loadMoreItems('compras');
-    });
-  }
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAdd();
+    }
+  });
 
   list.addEventListener('click', async (e) => {
+    if (e.target.closest('#compras-load-more-btn')) {
+      const { loadMoreItems } = await import('../../services/firebaseSync.js');
+      loadMoreItems('compras');
+      return;
+    }
+
     const checkbox = e.target.closest('.checkbox-hitbox');
     const deleteBtn = e.target.closest('.delete-btn');
     const priorityToggleBtn = e.target.closest('.priority-toggle-btn');
@@ -265,25 +311,6 @@ function attachComprasEvents() {
   list.addEventListener('mouseup', handleSelectionEnd);
   list.addEventListener('mouseleave', handleSelectionEnd);
   list.addEventListener('touchend', handleSelectionEnd);
-
-  // Restore selection state on items
-  list.querySelectorAll('.item-card').forEach(card => {
-    if (appState.compras.selectedItems.has(card.dataset.id)) {
-      card.classList.add('selected');
-    }
-  });
-
-  // Toggle selection mode class on list
-  if (appState.compras.selectionMode || appState.compras.selectedItems.size > 0) {
-    list.classList.add('selection-mode-active');
-  } else {
-    list.classList.remove('selection-mode-active');
-  }
-
-  // Render selection bar if active
-  if (isSelectionActive('compras')) {
-    renderSelectionBar('compras');
-  }
 }
 
 function handleCategoryPressStart(e) {

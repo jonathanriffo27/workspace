@@ -15,10 +15,6 @@ export function renderTareasSection() {
   const section = document.getElementById('tareas-section');
   if (!section) return;
 
-  const prevList = section.querySelector('#tareas-list');
-  const prevScrollTop = prevList ? prevList.scrollTop : 0;
-  const expandedId = section.querySelector('.item-card.expanded')?.dataset.id || null;
-
   const { items, filter } = appState.tareas;
   
   const filtered = filter === 'todas' ? items.filter(i => !i.archivada) : 
@@ -30,55 +26,80 @@ export function renderTareasSection() {
   const archivedTareas = items.filter(i => i.archivada).length;
   const pendingTareas = items.filter(i => !i.completado && !i.archivada).length;
 
-  section.innerHTML = `
-    <div class="stats-bar">
-      <div class="stat-item ${filter === 'todas' ? 'active' : ''}" data-filter="todas">
-        <span class="stat-value">${totalTareas}</span>
-        <span class="stat-label">Total</span>
-      </div>
-      <div class="stat-item completed ${filter === 'archivadas' ? 'active' : ''}" data-filter="archivadas">
-        <span class="stat-value">${archivedTareas}</span>
-        <span class="stat-label">Hecho</span>
-      </div>
-      <div class="stat-item pending ${filter === 'pendientes' ? 'active' : ''}" data-filter="pendientes">
-        <span class="stat-value">${pendingTareas}</span>
-        <span class="stat-label">Pendiente</span>
-      </div>
-    </div>
+  let list = section.querySelector('#tareas-list');
+  const isInitialShell = !list;
 
-    <div class="input-wrapper">
-      ${renderActionInput('tarea-input', 'Escribe una nueva tarea...')}
-    </div>
+  if (isInitialShell) {
+    section.innerHTML = `
+      <div class="stats-bar">
+        <div class="stat-item ${filter === 'todas' ? 'active' : ''}" data-filter="todas">
+          <span class="stat-value">${totalTareas}</span>
+          <span class="stat-label">Total</span>
+        </div>
+        <div class="stat-item completed ${filter === 'archivadas' ? 'active' : ''}" data-filter="archivadas">
+          <span class="stat-value">${archivedTareas}</span>
+          <span class="stat-label">Hecho</span>
+        </div>
+        <div class="stat-item pending ${filter === 'pendientes' ? 'active' : ''}" data-filter="pendientes">
+          <span class="stat-value">${pendingTareas}</span>
+          <span class="stat-label">Pendiente</span>
+        </div>
+      </div>
 
-    <div class="items-list" id="tareas-list">
-      ${appState.tareas.loading && sorted.length === 0 ? `
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div></div>
-        </div>
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div></div>
-        </div>
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div></div>
-        </div>
-      ` : ''}
-      ${sorted.length === 0 && !(appState.tareas.loading && sorted.length === 0) ? `
-        <div class="empty-state">
-          <div class="empty-icon">
-            <svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-          <h3 class="empty-title">${filter === 'archivadas' ? 'Sin tareas archivadas' : 'Sin tareas'}</h3>
-          <p class="empty-text">${filter === 'archivadas' ? 'Las tareas completadas se archivarán automáticamente' : 'Añade tus tareas pendientes para empezar'}</p>
-        </div>
-      ` : ''}
-    </div>
-  `;
+      <div class="input-wrapper">
+        ${renderActionInput('tarea-input', 'Escribe una nueva tarea...')}
+      </div>
 
-  if (sorted.length > 0) {
-    const list = section.querySelector('#tareas-list');
+      <div class="items-list" id="tareas-list"></div>
+    `;
+    list = section.querySelector('#tareas-list');
+  } else {
+    const statMap = {
+      todas: totalTareas,
+      archivadas: archivedTareas,
+      pendientes: pendingTareas
+    };
+    Object.entries(statMap).forEach(([key, val]) => {
+      const statEl = section.querySelector(`.stats-bar .stat-item[data-filter="${key}"]`);
+      if (statEl) {
+        statEl.classList.toggle('active', filter === key);
+        const valEl = statEl.querySelector('.stat-value');
+        if (valEl) valEl.textContent = val;
+      }
+    });
+  }
+
+  const prevScrollTop = list.scrollTop;
+  const expandedId = list.querySelector('.item-card.expanded')?.dataset.id || null;
+
+  list.replaceChildren();
+
+  if (appState.tareas.loading && sorted.length === 0) {
+    list.innerHTML = `
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div></div>
+      </div>
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div></div>
+      </div>
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div></div>
+      </div>
+    `;
+  } else if (sorted.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h3 class="empty-title">${filter === 'archivadas' ? 'Sin tareas archivadas' : 'Sin tareas'}</h3>
+        <p class="empty-text">${filter === 'archivadas' ? 'Las tareas completadas se archivarán automáticamente' : 'Añade tus tareas pendientes para empezar'}</p>
+      </div>
+    `;
+  } else {
     const expandIcon = `<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none"><path d="M6 9l6 6 6-6"/></svg>`;
     const saveIcon = `<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2.5" fill="none"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>`;
 
@@ -185,15 +206,34 @@ export function renderTareasSection() {
     appState.tareas.hasRendered = true;
   }
 
-  initSortable('tareas-list', 'tareas', () => {
-    const { items, filter } = appState.tareas;
-    const filtered = filter === 'todas' ? items.filter(i => !i.archivada) : 
-                     filter === 'pendientes' ? items.filter(i => !i.completado && !i.archivada) : 
-                     items.filter(i => i.archivada);
-    return sortTareasItems(filtered);
+  if (isInitialShell) {
+    initSortable('tareas-list', 'tareas', () => {
+      const { items, filter } = appState.tareas;
+      const filtered = filter === 'todas' ? items.filter(i => !i.archivada) : 
+                       filter === 'pendientes' ? items.filter(i => !i.completado && !i.archivada) : 
+                       items.filter(i => i.archivada);
+      return sortTareasItems(filtered);
+    });
+
+    attachTareasEvents();
+  }
+
+  // Restore selection state on items
+  list.querySelectorAll('.item-card').forEach(card => {
+    if (appState.tareas.selectedItems.has(card.dataset.id)) {
+      card.classList.add('selected');
+    }
   });
 
-  attachTareasEvents();
+  if (appState.tareas.selectionMode || appState.tareas.selectedItems.size > 0) {
+    list.classList.add('selection-mode-active');
+  } else {
+    list.classList.remove('selection-mode-active');
+  }
+
+  if (isSelectionActive('tareas')) {
+    renderSelectionBar('tareas');
+  }
 }
 
 function attachTareasEvents() {
@@ -202,25 +242,31 @@ function attachTareasEvents() {
   const list = document.getElementById('tareas-list');
   const statsBar = document.querySelector('#tareas-section .stats-bar');
 
+  let isAdding = false;
   const handleAdd = async () => {
+    if (isAdding) return;
     const titulo = input.value.trim();
     if (!titulo) return;
-    if (await addItem('tareas', { titulo, prioridad: null, fechaLimite: null, notas: '', completado: false })) {
-        input.value = '';
+    isAdding = true;
+    input.value = '';
+    try {
+      if (await addItem('tareas', { titulo, prioridad: null, fechaLimite: null, notas: '', completado: false })) {
         showToast('Tarea añadida', 'success');
+      } else if (!input.value) {
+        input.value = titulo;
+      }
+    } finally {
+      isAdding = false;
     }
   };
 
   addBtn.addEventListener('click', handleAdd);
-  input.addEventListener('keypress', (e) => { if (e.key === 'Enter') handleAdd(); });
-
-  const loadMoreBtn = document.getElementById('tareas-load-more-btn');
-  if (loadMoreBtn) {
-    loadMoreBtn.addEventListener('click', async () => {
-      const { loadMoreItems } = await import('../../services/firebaseSync.js');
-      loadMoreItems('tareas');
-    });
-  }
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAdd();
+    }
+  });
 
   statsBar.addEventListener('click', (e) => {
     const statItem = e.target.closest('.stat-item');
@@ -231,6 +277,12 @@ function attachTareasEvents() {
   });
 
   list.addEventListener('click', async (e) => {
+    if (e.target.closest('#tareas-load-more-btn')) {
+      const { loadMoreItems } = await import('../../services/firebaseSync.js');
+      loadMoreItems('tareas');
+      return;
+    }
+
     const checkbox = e.target.closest('.checkbox-hitbox');
     const deleteBtn = e.target.closest('.delete-btn');
     const expandBtn = e.target.closest('.expand-indicator-btn') || e.target.closest('.item-row') || e.target.closest('.item-text');
@@ -328,23 +380,4 @@ function attachTareasEvents() {
   list.addEventListener('mouseup', handleSelectionEnd);
   list.addEventListener('mouseleave', handleSelectionEnd);
   list.addEventListener('touchend', handleSelectionEnd);
-
-  // Restore selection state on items
-  list.querySelectorAll('.item-card').forEach(card => {
-    if (appState.tareas.selectedItems.has(card.dataset.id)) {
-      card.classList.add('selected');
-    }
-  });
-
-  // Toggle selection mode class on list
-  if (appState.tareas.selectionMode || appState.tareas.selectedItems.size > 0) {
-    list.classList.add('selection-mode-active');
-  } else {
-    list.classList.remove('selection-mode-active');
-  }
-
-  // Render selection bar if active
-  if (isSelectionActive('tareas')) {
-    renderSelectionBar('tareas');
-  }
 }

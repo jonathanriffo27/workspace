@@ -294,8 +294,22 @@ export async function addItem(type, data) {
       notify();
     }
 
-    await setDoc(docRef, payload);
-    return true;
+    let writeFailed = false;
+    const writePromise = setDoc(docRef, payload).catch((err) => {
+      writeFailed = true;
+      console.error('Error persisting added item:', err);
+      appState[type].items = appState[type].items.filter(i => i.id !== docRef.id);
+      notify();
+      showToast('Error al guardar en la nube', 'error');
+    });
+
+    if (navigator.onLine) {
+      await Promise.race([
+        writePromise,
+        new Promise((resolve) => setTimeout(resolve, 1500))
+      ]);
+    }
+    return !writeFailed;
   } catch (err) {
     console.error('Error adding item:', err);
     if (docRef) {

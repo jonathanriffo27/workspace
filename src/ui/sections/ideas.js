@@ -14,10 +14,6 @@ export function renderIdeasSection() {
   const section = document.getElementById('ideas-section');
   if (!section) return;
 
-  const prevList = section.querySelector('#ideas-list');
-  const prevScrollTop = prevList ? prevList.scrollTop : 0;
-  const expandedId = section.querySelector('.item-card.expanded')?.dataset.id || null;
-
   const { items, searchQuery } = appState.ideas;
 
   let filtered = items;
@@ -32,55 +28,73 @@ export function renderIdeasSection() {
   const totalIdeas = items.length;
   const archivedIdeas = items.filter(i => i.archivada).length;
 
-  section.innerHTML = `
-    <div class="stats-bar">
-      <div class="stat-item">
-        <span class="stat-value">${totalIdeas}</span>
-        <span class="stat-label">Total</span>
-      </div>
-      <div class="stat-item completed">
-        <span class="stat-value">${archivedIdeas}</span>
-        <span class="stat-label">Hecho</span>
-      </div>
-      <div class="stat-item pending">
-        <span class="stat-value">${totalIdeas - archivedIdeas}</span>
-        <span class="stat-label">Pendiente</span>
-      </div>
-    </div>
+  let list = section.querySelector('#ideas-list');
+  const isInitialShell = !list;
 
-    <div class="input-wrapper">
-      ${renderActionInput('idea-title-input', 'Escribe una nueva idea...')}
-    </div>
+  if (isInitialShell) {
+    section.innerHTML = `
+      <div class="stats-bar">
+        <div class="stat-item">
+          <span class="stat-value">${totalIdeas}</span>
+          <span class="stat-label">Total</span>
+        </div>
+        <div class="stat-item completed">
+          <span class="stat-value">${archivedIdeas}</span>
+          <span class="stat-label">Hecho</span>
+        </div>
+        <div class="stat-item pending">
+          <span class="stat-value">${totalIdeas - archivedIdeas}</span>
+          <span class="stat-label">Pendiente</span>
+        </div>
+      </div>
 
-    <div class="items-list" id="ideas-list">
-      ${appState.ideas.loading && sorted.length === 0 ? `
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div></div>
-        </div>
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div></div>
-        </div>
-        <div class="item-card skeleton-card">
-          <div class="skeleton-checkbox"></div>
-          <div class="skeleton-content"><div class="skeleton-text"></div></div>
-        </div>
-      ` : ''}
-      ${sorted.length === 0 && !(appState.ideas.loading && sorted.length === 0) ? `
-        <div class="empty-state">
-          <div class="empty-icon">
-            <svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-          <h3 class="empty-title">Sin ideas</h3>
-          <p class="empty-text">Captura tus pensamientos aquí</p>
-        </div>
-      ` : ''}
-    </div>
-  `;
+      <div class="input-wrapper">
+        ${renderActionInput('idea-title-input', 'Escribe una nueva idea...')}
+      </div>
 
-  if (sorted.length > 0) {
-    const list = section.querySelector('#ideas-list');
+      <div class="items-list" id="ideas-list"></div>
+    `;
+    list = section.querySelector('#ideas-list');
+  } else {
+    const totalEl = section.querySelector('.stats-bar .stat-item:nth-child(1) .stat-value');
+    const doneEl = section.querySelector('.stats-bar .stat-item:nth-child(2) .stat-value');
+    const pendingEl = section.querySelector('.stats-bar .stat-item:nth-child(3) .stat-value');
+    if (totalEl) totalEl.textContent = totalIdeas;
+    if (doneEl) doneEl.textContent = archivedIdeas;
+    if (pendingEl) pendingEl.textContent = totalIdeas - archivedIdeas;
+  }
+
+  const prevScrollTop = list.scrollTop;
+  const expandedId = list.querySelector('.item-card.expanded')?.dataset.id || null;
+
+  list.replaceChildren();
+
+  if (appState.ideas.loading && sorted.length === 0) {
+    list.innerHTML = `
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div></div>
+      </div>
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div></div>
+      </div>
+      <div class="item-card skeleton-card">
+        <div class="skeleton-checkbox"></div>
+        <div class="skeleton-content"><div class="skeleton-text"></div></div>
+      </div>
+    `;
+  } else if (sorted.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h3 class="empty-title">Sin ideas</h3>
+        <p class="empty-text">Captura tus pensamientos aquí</p>
+      </div>
+    `;
+  } else {
     sorted.forEach((idea) => {
       const card = document.createElement('div');
       const noAnimateClass = appState.ideas.hasRendered ? 'no-animate' : '';
@@ -166,20 +180,39 @@ export function renderIdeasSection() {
     appState.ideas.hasRendered = true;
   }
 
-  // Initialize gesture reordering
-  initSortable('ideas-list', 'ideas', () => {
-    const { items, searchQuery } = appState.ideas;
-    let filtered = items;
-    if (searchQuery) {
-      filtered = items.filter(idea => 
-        (idea.titulo && idea.titulo.toLowerCase().includes(searchQuery.toLowerCase())) || 
-        (idea.notas && idea.notas.toLowerCase().includes(searchQuery.toLowerCase()))
-      );
+  if (isInitialShell) {
+    // Initialize gesture reordering once on persistent list
+    initSortable('ideas-list', 'ideas', () => {
+      const { items, searchQuery } = appState.ideas;
+      let filtered = items;
+      if (searchQuery) {
+        filtered = items.filter(idea => 
+          (idea.titulo && idea.titulo.toLowerCase().includes(searchQuery.toLowerCase())) || 
+          (idea.notas && idea.notas.toLowerCase().includes(searchQuery.toLowerCase()))
+        );
+      }
+      return sortIdeasItems(filtered);
+    });
+
+    attachIdeasEvents();
+  }
+
+  // Restore selection state on items
+  list.querySelectorAll('.item-card').forEach(card => {
+    if (appState.ideas.selectedItems.has(card.dataset.id)) {
+      card.classList.add('selected');
     }
-    return sortIdeasItems(filtered);
   });
 
-  attachIdeasEvents();
+  if (appState.ideas.selectionMode || appState.ideas.selectedItems.size > 0) {
+    list.classList.add('selection-mode-active');
+  } else {
+    list.classList.remove('selection-mode-active');
+  }
+
+  if (isSelectionActive('ideas')) {
+    renderSelectionBar('ideas');
+  }
 }
 
 function attachIdeasEvents() {
@@ -187,27 +220,39 @@ function attachIdeasEvents() {
   const addBtn = document.getElementById('idea-title-input-btn');
   const list = document.getElementById('ideas-list');
 
+  let isAdding = false;
   const handleAdd = async () => {
+    if (isAdding) return;
     const titulo = titleInput.value.trim();
     if (!titulo) return;
-    if (await addItem('ideas', { titulo, notas: '', prioridad: false, archivada: false })) {
-        titleInput.value = '';
+    isAdding = true;
+    titleInput.value = '';
+    try {
+      if (await addItem('ideas', { titulo, notas: '', prioridad: false, archivada: false })) {
         showToast('Idea capturada', 'success');
+      } else if (!titleInput.value) {
+        titleInput.value = titulo;
+      }
+    } finally {
+      isAdding = false;
     }
   };
 
   addBtn.addEventListener('click', handleAdd);
-  titleInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') handleAdd(); });
-
-  const loadMoreBtn = document.getElementById('ideas-load-more-btn');
-  if (loadMoreBtn) {
-    loadMoreBtn.addEventListener('click', async () => {
-      const { loadMoreItems } = await import('../../services/firebaseSync.js');
-      loadMoreItems('ideas');
-    });
-  }
+  titleInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAdd();
+    }
+  });
 
   list.addEventListener('click', async (e) => {
+    if (e.target.closest('#ideas-load-more-btn')) {
+      const { loadMoreItems } = await import('../../services/firebaseSync.js');
+      loadMoreItems('ideas');
+      return;
+    }
+
     const checkbox = e.target.closest('.checkbox-hitbox');
     const deleteBtn = e.target.closest('.delete-btn');
     const priorityToggleBtn = e.target.closest('.priority-toggle-btn');
@@ -292,23 +337,4 @@ function attachIdeasEvents() {
   list.addEventListener('mouseup', handleSelectionEnd);
   list.addEventListener('mouseleave', handleSelectionEnd);
   list.addEventListener('touchend', handleSelectionEnd);
-
-  // Restore selection state on items
-  list.querySelectorAll('.item-card').forEach(card => {
-    if (appState.ideas.selectedItems.has(card.dataset.id)) {
-      card.classList.add('selected');
-    }
-  });
-
-  // Toggle selection mode class on list
-  if (appState.ideas.selectionMode || appState.ideas.selectedItems.size > 0) {
-    list.classList.add('selection-mode-active');
-  } else {
-    list.classList.remove('selection-mode-active');
-  }
-
-  // Render selection bar if active
-  if (isSelectionActive('ideas')) {
-    renderSelectionBar('ideas');
-  }
 }

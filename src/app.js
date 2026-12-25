@@ -206,14 +206,15 @@ import { clearSelection, handleClickOutside, isSelectionActive } from "./ui/comp
       const activeTab = state.activeTab;
       if (!state.userId && (!state.authLoading || !state.lastCachedUserId)) return;
 
-      // 1. Evitar re-render si el usuario está interactuando activamente con campos
+      // 1. Evitar re-render si el usuario está editando dentro de una tarjeta o textarea
+      // (No bloquear si está en el input superior de creación: el input no se destruye al actualizar la lista)
       const activeElement = document.activeElement;
-      const isTyping = activeElement && (
-        activeElement.tagName === 'INPUT' || 
-        activeElement.tagName === 'TEXTAREA' || 
-        activeElement.closest('.is-editing')
+      const isEditingCard = activeElement && (
+        activeElement.tagName === 'TEXTAREA' ||
+        activeElement.closest('.is-editing') ||
+        (activeElement.tagName === 'INPUT' && activeElement.closest('.items-list'))
       );
-      if (isTyping) return;
+      if (isEditingCard) return;
 
       // 2. Evitar re-render si la selección múltiple o el modo de arrastre están activos
       const sectionState = state[activeTab];
