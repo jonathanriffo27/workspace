@@ -2,11 +2,21 @@ import { appState, notify } from '../../store.js';
 import { deleteItemsBatch, moveItemsBatch } from '../../services/dataService.js';
 import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
+import { copyTextToClipboard } from '../../utils/share.js';
 
 let selectionTimer = null;
 let currentSection = null;
 let startX = 0;
 let startY = 0;
+let suppressNextSelectionClick = false;
+
+export function consumeSelectionClickSuppression() {
+  if (suppressNextSelectionClick) {
+    suppressNextSelectionClick = false;
+    return true;
+  }
+  return false;
+}
 
 export function handleSelectionStart(e, section) {
   const card = e.target.closest('.item-card');
@@ -23,11 +33,18 @@ export function handleSelectionStart(e, section) {
   const touch = e.touches ? e.touches[0] : e;
   startX = touch.clientX;
   startY = touch.clientY;
+  suppressNextSelectionClick = false;
 
+  clearTimeout(selectionTimer);
   selectionTimer = setTimeout(() => {
+    selectionTimer = null;
+    suppressNextSelectionClick = true;
     const id = card.dataset.id;
     enterSelectionMode(section);
     toggleSelection(section, id);
+    setTimeout(() => {
+      suppressNextSelectionClick = false;
+    }, 400);
   }, 600);
 }
 
@@ -116,22 +133,30 @@ export function renderSelectionBar(section) {
     bar = document.createElement('div');
     bar.className = 'selection-bar';
     bar.innerHTML = `
-      <span class="selection-count">${count} seleccionado${count > 1 ? 's' : ''}</span>
+      <span class="selection-count"><span class="selection-count-num">${count}</span><span class="selection-count-word"> seleccionado${count > 1 ? 's' : ''}</span></span>
       <div class="selection-actions">
-        <button class="selection-move-btn">
+        <button class="selection-copy-btn" title="Copiar seleccionados" aria-label="Copiar seleccionados">
+          <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="selection-btn-label">Copiar</span>
+        </button>
+        <button class="selection-move-btn" title="Mover seleccionados" aria-label="Mover seleccionados">
           <svg viewBox="0 0 24 24"><path d="M15 10l5 5-5 5M4 4v7a4 4 0 004 4h12" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Mover
+          <span class="selection-btn-label">Mover</span>
         </button>
-        <button class="selection-delete-btn">
+        <button class="selection-delete-btn" title="Eliminar seleccionados" aria-label="Eliminar seleccionados">
           <svg viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Eliminar
+          <span class="selection-btn-label">Eliminar</span>
         </button>
-        <button class="selection-cancel-btn">
+        <button class="selection-cancel-btn" title="Cancelar selección" aria-label="Cancelar selección">
           <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
     `;
     sectionEl.appendChild(bar);
+
+    bar.querySelector('.selection-copy-btn').addEventListener('click', () => {
+      copySelectedItems(section);
+    });
 
     bar.querySelector('.selection-move-btn').addEventListener('click', () => {
       moveSelectedItems(section);
@@ -146,7 +171,42 @@ export function renderSelectionBar(section) {
     });
   }
   
-  bar.querySelector('.selection-count').textContent = `${count} seleccionado${count > 1 ? 's' : ''}`;
+  const numEl = bar.querySelector('.selection-count-num');
+  const wordEl = bar.querySelector('.selection-count-word');
+  if (numEl) numEl.textContent = String(count);
+  if (wordEl) wordEl.textContent = ` seleccionado${count > 1 ? 's' : ''}`;
+}
+
+export async function copySelectedItems(section) {
+  const sectionEl = document.getElementById(`${section}-section`);
+  const selectedCards = sectionEl
+    ? Array.from(sectionEl.querySelectorAll('.item-card.selected'))
+    : [];
+
+  let lines = selectedCards
+    .map((card) => card.querySelector('.item-text')?.textContent?.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) {
+    const selectedIds = Array.from(appState[section].selectedItems);
+    lines = selectedIds
+      .map((id) => appState[section].items.find((i) => i.id === id))
+      .filter(Boolean)
+      .map((item) => (item.nombre || item.titulo || '').trim())
+      .filter(Boolean);
+  }
+
+  if (lines.length === 0) return;
+
+  const text = lines.length === 1 ? lines[0] : lines.map((l) => `• ${l}`).join('\n');
+  const ok = await copyTextToClipboard(text);
+  clearSelection(section);
+
+  if (ok) {
+    showToast(`${lines.length} elemento${lines.length > 1 ? 's' : ''} copiado${lines.length > 1 ? 's' : ''}`, 'success');
+  } else {
+    showToast('Error al copiar elementos', 'error');
+  }
 }
 
 function hideSelectionBar(section) {

@@ -5,8 +5,9 @@ import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
 import { handlePressStart, handlePressEnd, handlePressMove } from '../components/titleEditor.js';
 import { addItem, deleteItem, toggleCompleted, updateNotes, updateItemField, reorderItem } from '../../services/dataService.js';
-import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove } from '../components/multiSelect.js';
+import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove, consumeSelectionClickSuppression } from '../components/multiSelect.js';
 import { initSortable } from '../components/sortable.js';
+import { bindStatLongPress, shareListItems } from '../../utils/share.js';
 
 let pressTimer = { value: null };
 
@@ -284,7 +285,23 @@ function attachIdeasEvents() {
   const list = document.getElementById('ideas-list');
   const statsBar = section.querySelector('.stats-bar');
 
+  const shouldSuppressStatClick = bindStatLongPress(statsBar, (statItem) => {
+    const tabFilter = statItem.dataset.filter;
+    if (!tabFilter) return;
+    const { items } = appState.ideas;
+    const regular = items.filter(i => i.tipo !== 'lista');
+    const custom = items.filter(i => i.tipo === 'lista');
+    if (tabFilter === 'lista') {
+      shareListItems(sortIdeasItems(custom), { title: 'Lista', preferPending: true });
+    } else if (tabFilter === 'pendientes') {
+      shareListItems(sortIdeasItems(regular.filter(i => !i.archivada)), { title: 'Ideas pendientes', preferPending: false });
+    } else {
+      shareListItems(sortIdeasItems(regular), { title: 'Ideas', preferPending: true });
+    }
+  });
+
   statsBar.addEventListener('click', (e) => {
+    if (shouldSuppressStatClick()) return;
     const statItem = e.target.closest('.stat-item');
     if (statItem && statItem.dataset.filter) {
       appState.ideas.filter = statItem.dataset.filter;
@@ -338,6 +355,7 @@ function attachIdeasEvents() {
 
     // Handle click selection when in selection mode
     if (appState.ideas.selectedItems.size > 0 && card) {
+      if (consumeSelectionClickSuppression()) return;
       const id = card.dataset.id;
       toggleSelection('ideas', id);
       return;

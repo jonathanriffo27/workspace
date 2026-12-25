@@ -6,8 +6,9 @@ import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
 import { handlePressStart, handlePressEnd, handlePressMove } from '../components/titleEditor.js';
 import { addItem, deleteItem, toggleCompleted, updateTitle, updateItemField, reorderItem } from '../../services/dataService.js';
-import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove } from '../components/multiSelect.js';
+import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove, consumeSelectionClickSuppression } from '../components/multiSelect.js';
 import { initSortable } from '../components/sortable.js';
+import { bindStatLongPress, shareListItems } from '../../utils/share.js';
 
 let pressTimer = { value: null };
 let categoryPressTimer = null;
@@ -240,6 +241,7 @@ function attachComprasEvents() {
 
     // Handle click selection when in selection mode
     if (appState.compras.selectedItems.size > 0 && card) {
+      if (consumeSelectionClickSuppression()) return;
       const id = card.dataset.id;
       toggleSelection('compras', id);
       return;
@@ -275,7 +277,15 @@ function attachComprasEvents() {
     }
   });
 
+  const shouldSuppressStatClick = bindStatLongPress(statsBar, (statItem) => {
+    const cat = statItem.dataset.filter;
+    if (!cat) return;
+    const items = sortComprasItems(appState.compras.items.filter(i => i.categoria === cat));
+    shareListItems(items, { title: getCategoryLabel(cat), preferPending: true });
+  });
+
   statsBar.addEventListener('click', (e) => {
+    if (shouldSuppressStatClick()) return;
     const statItem = e.target.closest('.stat-item');
     if (statItem) {
       const filter = statItem.dataset.filter;

@@ -6,8 +6,9 @@ import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
 import { handlePressStart, handlePressEnd, handlePressMove } from '../components/titleEditor.js';
 import { addItem, deleteItem, toggleCompleted, updateNotes, updateTaskMeta, updateItemField, reorderItem } from '../../services/dataService.js';
-import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove } from '../components/multiSelect.js';
+import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove, consumeSelectionClickSuppression } from '../components/multiSelect.js';
 import { initSortable } from '../components/sortable.js';
+import { bindStatLongPress, shareListItems } from '../../utils/share.js';
 
 let pressTimer = { value: null };
 
@@ -268,7 +269,21 @@ function attachTareasEvents() {
     }
   });
 
+  const shouldSuppressStatClick = bindStatLongPress(statsBar, (statItem) => {
+    const tabFilter = statItem.dataset.filter;
+    if (!tabFilter) return;
+    const { items } = appState.tareas;
+    if (tabFilter === 'archivadas') {
+      shareListItems(sortTareasItems(items.filter(i => i.archivada)), { title: 'Tareas archivadas', preferPending: false });
+    } else if (tabFilter === 'pendientes') {
+      shareListItems(sortTareasItems(items.filter(i => !i.completado && !i.archivada)), { title: 'Tareas pendientes', preferPending: false });
+    } else {
+      shareListItems(sortTareasItems(items.filter(i => !i.archivada)), { title: 'Tareas', preferPending: true });
+    }
+  });
+
   statsBar.addEventListener('click', (e) => {
+    if (shouldSuppressStatClick()) return;
     const statItem = e.target.closest('.stat-item');
     if (statItem) {
       appState.tareas.filter = statItem.dataset.filter;
@@ -292,6 +307,7 @@ function attachTareasEvents() {
 
     // Handle click selection when in selection mode
     if (appState.tareas.selectedItems.size > 0 && card) {
+      if (consumeSelectionClickSuppression()) return;
       const id = card.dataset.id;
       toggleSelection('tareas', id);
       return;

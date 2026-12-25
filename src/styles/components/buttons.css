@@ -144,6 +144,7 @@
   transform: scale(0.95);
 }
 
+.selection-copy-btn,
 .selection-move-btn {
   display: flex;
   align-items: center;
@@ -159,12 +160,14 @@
   transition: all 0.2s ease;
 }
 
+.selection-copy-btn:hover,
 .selection-move-btn:hover {
   background: var(--accent-soft);
   border-color: var(--accent-primary);
   color: var(--accent-primary);
 }
 
+.selection-copy-btn:active,
 .selection-move-btn:active {
   transform: scale(0.95);
 }
@@ -193,6 +196,7 @@
   transform: scale(0.95);
 }
 
+.selection-copy-btn svg,
 .selection-move-btn svg,
 .selection-delete-btn svg,
 .selection-cancel-btn svg {
@@ -201,6 +205,16 @@
   stroke: currentColor;
   stroke-width: 2.5;
   fill: none;
+}
+
+@media (max-width: 420px) {
+  .selection-copy-btn,
+  .selection-move-btn,
+  .selection-delete-btn {
+    padding: 7px 8px;
+    gap: 4px;
+    font-size: 11px;
+  }
 }
 
 
@@ -212,6 +226,7 @@
   border-color: var(--text-tertiary);
 }
 
+:root[data-theme="dark"] .selection-copy-btn,
 :root[data-theme="dark"] .selection-move-btn,
 :root[data-theme="dark"] .selection-cancel-btn {
   background: rgba(255, 255, 255, 0.05);
