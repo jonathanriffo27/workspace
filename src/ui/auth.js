@@ -1,9 +1,8 @@
 import {
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  signOut
+  createUserWithEmailAndPassword
 } from "firebase/auth";
-import { auth, signInWithGoogle } from "../firebase.js";
+import { auth, signInWithGoogle, signOutUser } from "../firebase.js";
 import { appState } from "../store.js";
 import { showToast } from "./components/toast.js";
 
@@ -91,32 +90,44 @@ function attachLoginEvents() {
 
   loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submitBtn = loginForm.querySelector('button[type="submit"]');
     const email = document.getElementById('login-email').value;
     const password = document.getElementById('login-password').value;
+    if (submitBtn) submitBtn.disabled = true;
     try {
       await signInWithEmailAndPassword(auth, email, password);
     } catch (err) {
       document.getElementById('login-error').textContent = getAuthErrorMessage(err.code);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
   registerForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submitBtn = registerForm.querySelector('button[type="submit"]');
     const email = document.getElementById('register-email').value;
     const password = document.getElementById('register-password').value;
+    if (submitBtn) submitBtn.disabled = true;
     try {
       await createUserWithEmailAndPassword(auth, email, password);
     } catch (err) {
       document.getElementById('register-error').textContent = getAuthErrorMessage(err.code);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
   googleBtn.addEventListener('click', async () => {
+    if (googleBtn.disabled) return;
+    googleBtn.disabled = true;
     try {
       await signInWithGoogle();
     } catch (err) {
       console.error('Google sign-in error:', err);
       showToast(err.message || 'Error al iniciar con Google', 'error');
+    } finally {
+      googleBtn.disabled = false;
     }
   });
 }
@@ -182,7 +193,7 @@ async function handleSignOut() {
       localStorage.removeItem('workspace_last_user_id');
     } catch (e) {}
 
-    await signOut(auth);
+    await signOutUser();
   } catch (err) {
     showToast('Error al cerrar sesión', 'error');
   }

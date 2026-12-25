@@ -346,8 +346,8 @@
   backdrop-filter: var(--glass-blur);
 }
 
-/* Show only on small screens in landscape */
-@media (orientation: landscape) and (max-width: 1024px) {
+/* Show only on touch devices in landscape */
+@media (orientation: landscape) and (max-width: 1024px) and (hover: none) and (pointer: coarse) {
   .orientation-overlay {
     display: flex;
   }

@@ -6,7 +6,7 @@ import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
 import { handlePressStart, handlePressEnd, handlePressMove } from '../components/titleEditor.js';
 import { addItem, deleteItem, toggleCompleted, updateTitle, updateItemField, reorderItem } from '../../services/dataService.js';
-import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleClickOutside, handleSelectionMove } from '../components/multiSelect.js';
+import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove } from '../components/multiSelect.js';
 import { initSortable } from '../components/sortable.js';
 
 let pressTimer = { value: null };
@@ -18,6 +18,9 @@ let categoryStartY = 0;
 export function renderComprasSection() {
   const section = document.getElementById('compras-section');
   if (!section) return;
+
+  const prevList = section.querySelector('#compras-list');
+  const prevScrollTop = prevList ? prevList.scrollTop : 0;
 
   const { items, filters } = appState.compras;
   
@@ -134,6 +137,10 @@ export function renderComprasSection() {
       `;
       list.appendChild(loadMoreContainer);
     }
+
+    if (prevScrollTop > 0) {
+      list.scrollTop = prevScrollTop;
+    }
   }
 
   // After rendering, mark section as rendered to skip animations on subsequent visits
@@ -221,9 +228,6 @@ function attachComprasEvents() {
       });
     }
   });
-
-  // Click outside to exit selection mode
-  document.addEventListener('click', (e) => handleClickOutside(e, 'compras'));
 
   statsBar.addEventListener('click', (e) => {
     const statItem = e.target.closest('.stat-item');

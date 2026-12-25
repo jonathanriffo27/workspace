@@ -1,5 +1,5 @@
 import { appState, notify } from '../../store.js';
-import { deleteItem, moveItem } from '../../services/dataService.js';
+import { deleteItemsBatch, moveItemsBatch } from '../../services/dataService.js';
 import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
 
@@ -167,11 +167,11 @@ export async function deleteSelectedItems(section) {
     ],
     async (action) => {
       if (action === 'delete') {
-        for (const id of selected) {
-          await deleteItem(id, section);
-        }
+        const ok = await deleteItemsBatch(selected, section);
         clearSelection(section);
-        showToast(`${count} elemento${count > 1 ? 's' : ''} eliminad${count > 1 ? 'os' : 'o'}`, 'success');
+        if (ok) {
+          showToast(`${count} elemento${count > 1 ? 's' : ''} eliminad${count > 1 ? 'os' : 'o'}`, 'success');
+        }
       }
     }
   );
@@ -193,11 +193,11 @@ export async function moveSelectedItems(section) {
     [...modules, { label: 'Cancelar', action: 'cancel', primary: false }],
     async (targetModule) => {
       if (targetModule && targetModule !== 'cancel') {
-        for (const id of selected) {
-          await moveItem(id, section, targetModule);
-        }
+        const ok = await moveItemsBatch(selected, section, targetModule);
         clearSelection(section);
-        showToast(`${count} elemento${count > 1 ? 's' : ''} movid${count > 1 ? 'os' : 'o'} a ${targetModule}`, 'success');
+        if (ok) {
+          showToast(`${count} elemento${count > 1 ? 's' : ''} movid${count > 1 ? 'os' : 'o'} a ${targetModule}`, 'success');
+        }
       }
     }
   );

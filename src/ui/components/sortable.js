@@ -1,4 +1,4 @@
-import { updateDoc, doc } from "firebase/firestore";
+import { writeBatch, doc } from "firebase/firestore";
 import { db } from "../../firebase.js";
 import { appState } from "../../store.js";
 
@@ -22,6 +22,7 @@ export function initSortable(listId, type, getSortedItems) {
 
   const activateDrag = (card) => {
     isDragging = true;
+    appState.isDragging = true;
     dragEl = card;
 
     // Apply dragging class only after the movement threshold is met.
@@ -129,25 +130,32 @@ export function initSortable(listId, type, getSortedItems) {
     dragEl.style.transform = '';
     dragEl.style.zIndex = '';
 
-    // Calculate new positions and sync to Firestore
-    const updates = [];
+    // Calculate new positions and sync to Firestore in a single atomic batch
+    const batch = writeBatch(db);
+    let updateCount = 0;
     newOrderIds.forEach((id, index) => {
       const item = items.find(i => i.id === id);
       if (item && item.posicion !== index) {
-        const docRef = doc(db, type, id);
-        updates.push(updateDoc(docRef, { posicion: index }));
+        item.posicion = index;
+        batch.update(doc(db, type, id), { posicion: index });
+        updateCount++;
       }
     });
 
-    if (updates.length > 0) {
-      await Promise.all(updates);
-    }
-
     reset();
+
+    if (updateCount > 0) {
+      try {
+        await batch.commit();
+      } catch (err) {
+        console.error('Error syncing reordered positions:', err);
+      }
+    }
   };
 
   const reset = () => {
     isDragging = false;
+    appState.isDragging = false;
     dragEl = null;
     pendingDragEl = null;
     document.body.style.overflow = '';

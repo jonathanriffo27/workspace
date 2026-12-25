@@ -1,12 +1,12 @@
 import { appState, notify } from '../../store.js';
-import { formatDate } from '../../utils/formatting.js';
+import { formatDate, parseLocalDateInput, toLocalDateInputValue } from '../../utils/formatting.js';
 import { sortTareasItems } from '../../utils/sorting.js';
 import { renderActionInput } from '../components/helpers.js';
 import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
 import { handlePressStart, handlePressEnd, handlePressMove } from '../components/titleEditor.js';
 import { addItem, deleteItem, toggleCompleted, updateNotes, updateTaskMeta, updateItemField, reorderItem } from '../../services/dataService.js';
-import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleClickOutside, handleSelectionMove } from '../components/multiSelect.js';
+import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove } from '../components/multiSelect.js';
 import { initSortable } from '../components/sortable.js';
 
 let pressTimer = { value: null };
@@ -14,6 +14,10 @@ let pressTimer = { value: null };
 export function renderTareasSection() {
   const section = document.getElementById('tareas-section');
   if (!section) return;
+
+  const prevList = section.querySelector('#tareas-list');
+  const prevScrollTop = prevList ? prevList.scrollTop : 0;
+  const expandedId = section.querySelector('.item-card.expanded')?.dataset.id || null;
 
   const { items, filter } = appState.tareas;
   
@@ -84,7 +88,7 @@ export function renderTareasSection() {
       card.className = `item-card task ${tarea.completado ? 'completed' : ''} ${noAnimateClass}`.trim();
       card.dataset.id = tarea.id;
       
-      const fechaLimiteValue = tarea.fechaLimite ? new Date(tarea.fechaLimite).toISOString().split('T')[0] : '';
+      const fechaLimiteValue = toLocalDateInputValue(tarea.fechaLimite);
       
       card.innerHTML = `
         <div class="drag-handle" title="Arrastrar para ordenar">
@@ -155,6 +159,9 @@ export function renderTareasSection() {
       // Safely set user-provided content
       card.querySelector('.item-text').textContent = tarea.titulo || '';
       card.querySelector('textarea').value = tarea.notas || '';
+      if (expandedId && tarea.id === expandedId) {
+        card.classList.add('expanded');
+      }
  
       list.appendChild(card);
     });
@@ -167,6 +174,10 @@ export function renderTareasSection() {
       `;
       list.appendChild(loadMoreContainer);
     }
+
+    if (prevScrollTop > 0) {
+      list.scrollTop = prevScrollTop;
+    }
   }
 
   // After rendering, mark section as rendered to skip animations on subsequent visits
@@ -176,9 +187,9 @@ export function renderTareasSection() {
 
   initSortable('tareas-list', 'tareas', () => {
     const { items, filter } = appState.tareas;
-    const filtered = filter === 'todas' ? items : 
-                     filter === 'pendientes' ? items.filter(i => !i.completado) : 
-                     items.filter(i => i.completado);
+    const filtered = filter === 'todas' ? items.filter(i => !i.archivada) : 
+                     filter === 'pendientes' ? items.filter(i => !i.completado && !i.archivada) : 
+                     items.filter(i => i.archivada);
     return sortTareasItems(filtered);
   });
 
@@ -288,16 +299,13 @@ function attachTareasEvents() {
     }
   });
 
-  // Click outside to exit selection mode
-  document.addEventListener('click', (e) => handleClickOutside(e, 'tareas'));
-
   list.addEventListener('change', async (e) => {
     const dateInput = e.target.closest('.studio-date-input');
 
     if (dateInput) {
       const card = dateInput.closest('.item-card');
       const id = card.dataset.id;
-      const newFechaLimite = dateInput.value ? new Date(dateInput.value).getTime() : null;
+      const newFechaLimite = parseLocalDateInput(dateInput.value);
       if (await updateItemField(id, 'tareas', 'fechaLimite', newFechaLimite)) {
         showToast('Fecha actualizada', 'success');
       }

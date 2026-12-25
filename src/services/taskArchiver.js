@@ -1,6 +1,14 @@
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { archiveCompletedTasks } from './dataService.js';
 
 const ARCHIVE_HOUR = 3;
+
+let archiveTimeout = null;
+let activeUserId = null;
+let isArchiving = false;
+let visibilityHandler = null;
+let appStateListener = null;
 
 function getMsUntilNextArchive() {
   const now = new Date();
@@ -49,13 +57,18 @@ function shouldArchiveNow(userId) {
 }
 
 async function runArchiveCycle(userId) {
-  if (!userId) return 0;
-  const count = await archiveCompletedTasks(userId);
-  localStorage.setItem(getStorageKey(userId), Date.now().toString());
-  return count;
+  if (!userId || isArchiving) return 0;
+  isArchiving = true;
+  try {
+    const count = await archiveCompletedTasks(userId);
+    try {
+      localStorage.setItem(getStorageKey(userId), Date.now().toString());
+    } catch (e) {}
+    return count;
+  } finally {
+    isArchiving = false;
+  }
 }
-
-let archiveTimeout = null;
 
 function scheduleNextArchive(userId) {
   if (!userId) return;
@@ -68,8 +81,34 @@ function scheduleNextArchive(userId) {
 
   archiveTimeout = setTimeout(async () => {
     await runArchiveCycle(userId);
-    scheduleNextArchive(userId);
+    if (activeUserId === userId) {
+      scheduleNextArchive(userId);
+    }
   }, ms);
+}
+
+function checkAndReschedule() {
+  if (!activeUserId) return;
+  if (shouldArchiveNow(activeUserId)) {
+    runArchiveCycle(activeUserId);
+  }
+  scheduleNextArchive(activeUserId);
+}
+
+export function stopTaskArchiver() {
+  activeUserId = null;
+  if (archiveTimeout) {
+    clearTimeout(archiveTimeout);
+    archiveTimeout = null;
+  }
+  if (visibilityHandler) {
+    document.removeEventListener('visibilitychange', visibilityHandler);
+    visibilityHandler = null;
+  }
+  if (appStateListener) {
+    appStateListener.remove?.().catch(() => {});
+    appStateListener = null;
+  }
 }
 
 export function initTaskArchiver(userId) {
@@ -78,11 +117,31 @@ export function initTaskArchiver(userId) {
     return;
   }
 
+  stopTaskArchiver();
+  activeUserId = userId;
+
   console.log(`[TaskArchiver] Initializing for user ${userId}. System Timezone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
 
-  if (shouldArchiveNow(userId)) {
-    runArchiveCycle(userId);
-  }
+  checkAndReschedule();
 
-  scheduleNextArchive(userId);
+  visibilityHandler = () => {
+    if (!document.hidden) {
+      checkAndReschedule();
+    }
+  };
+  document.addEventListener('visibilitychange', visibilityHandler);
+
+  if (Capacitor.isNativePlatform()) {
+    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        checkAndReschedule();
+      }
+    }).then((listener) => {
+      if (activeUserId === userId) {
+        appStateListener = listener;
+      } else {
+        listener.remove?.().catch(() => {});
+      }
+    }).catch(() => {});
+  }
 }

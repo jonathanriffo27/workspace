@@ -1,5 +1,6 @@
 import { 
-  addDoc, 
+  addDoc,
+  setDoc,
   updateDoc, 
   deleteDoc, 
   doc,
@@ -9,7 +10,7 @@ import {
   getDocs
 } from "firebase/firestore";
 import { db, collections } from "../firebase.js";
-import { appState } from "../store.js";
+import { appState, notify } from "../store.js";
 import { showToast } from "../ui/components/toast.js";
 import { capitalizeFirstLetter } from "../utils/formatting.js";
 
@@ -250,6 +251,7 @@ export async function deleteItem(id, type) {
 }
 
 export async function addItem(type, data) {
+  let docRef = null;
   try {
     const processedData = { ...data };
     
@@ -273,15 +275,109 @@ export async function addItem(type, data) {
     }, 0);
     processedData.posicion = minPos - 1;
 
-    await addDoc(collections[type], {
+    const creadoEn = new Date();
+    docRef = doc(collections[type]);
+    const payload = {
       ...processedData,
-      creadoEn: new Date(),
+      creadoEn,
       userId: appState.userId
-    });
+    };
+
+    // Inserción optimista inmediata (funciona también sin conexión)
+    if (!appState[type].items.some(i => i.id === docRef.id)) {
+      appState[type].items.unshift({
+        id: docRef.id,
+        ...processedData,
+        creadoEn: creadoEn.getTime(),
+        userId: appState.userId
+      });
+      notify();
+    }
+
+    await setDoc(docRef, payload);
     return true;
   } catch (err) {
     console.error('Error adding item:', err);
+    if (docRef) {
+      appState[type].items = appState[type].items.filter(i => i.id !== docRef.id);
+      notify();
+    }
     showToast('Error al añadir', 'error');
+    return false;
+  }
+}
+
+export async function deleteItemsBatch(ids, type) {
+  if (!ids || ids.length === 0) return false;
+  try {
+    const batch = writeBatch(db);
+    ids.forEach((id) => {
+      batch.delete(doc(db, type, id));
+    });
+    await batch.commit();
+    return true;
+  } catch (err) {
+    console.error('Error deleting items batch:', err);
+    showToast('Error al eliminar elementos', 'error');
+    return false;
+  }
+}
+
+export async function moveItemsBatch(ids, fromType, toType) {
+  if (!ids || ids.length === 0) return false;
+  try {
+    const currentItems = appState[toType].items;
+    let minPos = currentItems.reduce((min, i) => {
+      const pos = Number(i.posicion);
+      return (!isNaN(pos)) ? Math.min(min, pos) : min;
+    }, 0);
+
+    const batch = writeBatch(db);
+    let count = 0;
+
+    ids.forEach((id) => {
+      const item = appState[fromType].items.find(i => i.id === id);
+      if (!item) return;
+
+      const newItem = {
+        creadoEn: new Date(),
+        userId: appState.userId
+      };
+
+      const title = item.titulo || item.nombre || '';
+      if (toType === 'compras') newItem.nombre = title;
+      else newItem.titulo = title;
+
+      const isDone = item.completado !== undefined ? item.completado : !!item.archivada;
+      if (toType === 'ideas') newItem.archivada = isDone;
+      else newItem.completado = isDone;
+
+      if (toType !== 'compras') {
+        newItem.notas = item.notas || '';
+      }
+
+      newItem.prioridad = toType === 'tareas' ? null : false;
+      if (toType === 'compras') newItem.categoria = 'supermercado';
+      if (toType === 'tareas') {
+        newItem.fechaLimite = null;
+        newItem.archivada = false;
+      }
+
+      minPos -= 1;
+      newItem.posicion = minPos;
+
+      const targetRef = doc(collections[toType]);
+      batch.set(targetRef, newItem);
+      batch.delete(doc(db, fromType, id));
+      count++;
+    });
+
+    if (count === 0) return false;
+    await batch.commit();
+    return true;
+  } catch (err) {
+    console.error('Error moving items batch:', err);
+    showToast('Error al mover elementos', 'error');
     return false;
   }
 }
@@ -379,25 +475,27 @@ export async function reorderItem(id, type, direction, sortedItems) {
 export async function archiveCompletedTasks(userId) {
   if (!userId) return 0;
   try {
-    // Consultamos directamente la base de datos de forma limpia
+    // Consultamos tareas completadas del usuario y filtramos !archivada en cliente
+    // (evita que where("archivada", "!=", true) excluya tareas nuevas sin el campo)
     const q = query(
       collections.tareas,
       where("userId", "==", userId),
-      where("completado", "==", true),
-      where("archivada", "!=", true)
+      where("completado", "==", true)
     );
 
     const querySnapshot = await getDocs(q);
-    // Procesamos el lote de forma directa y sencilla
+    const docsToArchive = querySnapshot.docs.filter(taskDoc => taskDoc.data().archivada !== true);
+    if (docsToArchive.length === 0) return 0;
+
     const batch = writeBatch(db);
-    querySnapshot.docs.forEach(taskDoc => {
+    docsToArchive.forEach(taskDoc => {
       const docRef = doc(db, 'tareas', taskDoc.id);
       batch.update(docRef, { archivada: true });
     });
 
     await batch.commit();
-    console.log(`[TaskArchiver] ${querySnapshot.docs.length} tareas archivadas`);
-    return querySnapshot.docs.length;
+    console.log(`[TaskArchiver] ${docsToArchive.length} tareas archivadas`);
+    return docsToArchive.length;
   } catch (err) {
     console.error('[TaskArchiver] Error al archivar:', err);
     return 0;

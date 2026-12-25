@@ -75,8 +75,40 @@ function safeToMillis(val) {
 let unsubCompras = null;
 let unsubIdeas = null;
 let unsubTareas = null;
+let retryTimers = new Set();
+let onlineListenerBound = false;
 
-export function initComprasSync() {
+const RETRY_DELAYS = [2000, 5000, 10000, 20000, 30000];
+
+function scheduleSequentialRetry(retryFn, attempt = 0) {
+  if (attempt >= RETRY_DELAYS.length) return;
+  const timer = setTimeout(() => {
+    retryTimers.delete(timer);
+    if (appState.userId && appState.firestoreInitialized) {
+      retryFn(attempt + 1);
+    }
+  }, RETRY_DELAYS[attempt]);
+  retryTimers.add(timer);
+}
+
+function clearRetryTimers() {
+  retryTimers.forEach(timer => clearTimeout(timer));
+  retryTimers.clear();
+}
+
+export function resetFirestoreSync() {
+  clearRetryTimers();
+  appState.unsubscribes.forEach(fn => {
+    try { fn(); } catch (e) {}
+  });
+  appState.unsubscribes = [];
+  unsubCompras = null;
+  unsubIdeas = null;
+  unsubTareas = null;
+  appState.firestoreInitialized = false;
+}
+
+export function initComprasSync(attempt = 0) {
   const userId = appState.userId;
   if (!userId || unsubCompras) return; // Ya existe o no hay usuario
 
@@ -92,11 +124,15 @@ export function initComprasSync() {
     appState.compras.hasRendered = false;
     saveToStorage(`${STORAGE_KEYS.compras}_${userId}`, appState.compras.items);
     notify();
+  }, (err) => {
+    console.error('[compras] snapshot error:', err);
+    unsubCompras = null;
+    scheduleSequentialRetry(initComprasSync, attempt);
   });
   appState.unsubscribes.push(unsubCompras);
 }
 
-export function initIdeasSync() {
+export function initIdeasSync(attempt = 0) {
   const userId = appState.userId;
   if (!userId || unsubIdeas) return;
 
@@ -112,11 +148,15 @@ export function initIdeasSync() {
     appState.ideas.hasRendered = false;
     saveToStorage(`${STORAGE_KEYS.ideas}_${userId}`, appState.ideas.items);
     notify();
+  }, (err) => {
+    console.error('[ideas] snapshot error:', err);
+    unsubIdeas = null;
+    scheduleSequentialRetry(initIdeasSync, attempt);
   });
   appState.unsubscribes.push(unsubIdeas);
 }
 
-export function initTareasSync() {
+export function initTareasSync(attempt = 0) {
   const userId = appState.userId;
   if (!userId || unsubTareas) return;
 
@@ -133,6 +173,10 @@ export function initTareasSync() {
     appState.tareas.hasRendered = false;
     saveToStorage(`${STORAGE_KEYS.tareas}_${userId}`, appState.tareas.items);
     notify();
+  }, (err) => {
+    console.error('[tareas] snapshot error:', err);
+    unsubTareas = null;
+    scheduleSequentialRetry(initTareasSync, attempt);
   });
   appState.unsubscribes.push(unsubTareas);
 }
@@ -154,16 +198,18 @@ export async function initFirestoreSync() {
   const userId = appState.userId;
   if (!userId) return;
 
-  // Limpiar estados anteriores para evitar duplicados si se llama re-inicialización
-  appState.unsubscribes.forEach(fn => {
-    try { fn(); } catch (e) {}
-  });
-  appState.unsubscribes = [];
-  unsubCompras = null;
-  unsubIdeas = null;
-  unsubTareas = null;
-
+  resetFirestoreSync();
   appState.firestoreInitialized = true;
+
+  if (!onlineListenerBound) {
+    onlineListenerBound = true;
+    window.addEventListener('online', () => {
+      if (!appState.userId || !appState.firestoreInitialized) return;
+      if (!unsubIdeas) initIdeasSync();
+      if (!unsubCompras) initComprasSync();
+      if (!unsubTareas) initTareasSync();
+    });
+  }
 
   // Priorizamos Ideas para que la captura rápida de voz tenga datos visibles antes.
   initIdeasSync();

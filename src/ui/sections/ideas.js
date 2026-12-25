@@ -5,7 +5,7 @@ import { showToast } from '../components/toast.js';
 import { showModal } from '../components/modal.js';
 import { handlePressStart, handlePressEnd, handlePressMove } from '../components/titleEditor.js';
 import { addItem, deleteItem, toggleCompleted, updateNotes, updateItemField, reorderItem } from '../../services/dataService.js';
-import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleClickOutside, handleSelectionMove } from '../components/multiSelect.js';
+import { handleSelectionStart, handleSelectionEnd, renderSelectionBar, clearSelection, isSelectionActive, removeFromSelection, toggleSelection, handleSelectionMove } from '../components/multiSelect.js';
 import { initSortable } from '../components/sortable.js';
 
 let pressTimer = { value: null };
@@ -13,6 +13,10 @@ let pressTimer = { value: null };
 export function renderIdeasSection() {
   const section = document.getElementById('ideas-section');
   if (!section) return;
+
+  const prevList = section.querySelector('#ideas-list');
+  const prevScrollTop = prevList ? prevList.scrollTop : 0;
+  const expandedId = section.querySelector('.item-card.expanded')?.dataset.id || null;
 
   const { items, searchQuery } = appState.ideas;
 
@@ -136,6 +140,9 @@ export function renderIdeasSection() {
       // Safely set user-provided content
       card.querySelector('.item-text').textContent = idea.titulo || '';
       card.querySelector('textarea').value = idea.notes || idea.notas || '';
+      if (expandedId && idea.id === expandedId) {
+        card.classList.add('expanded');
+      }
       
       list.appendChild(card);
     });
@@ -147,6 +154,10 @@ export function renderIdeasSection() {
         <button id="ideas-load-more-btn" class="modal-btn secondary" style="width: 100%; max-width: 200px;">Cargar más</button>
       `;
       list.appendChild(loadMoreContainer);
+    }
+
+    if (prevScrollTop > 0) {
+      list.scrollTop = prevScrollTop;
     }
   }
 
@@ -264,9 +275,6 @@ function attachIdeasEvents() {
       cardEl.classList.toggle('expanded');
     }
   });
-
-  // Click outside to exit selection mode
-  document.addEventListener('click', (e) => handleClickOutside(e, 'ideas'));
 
   list.addEventListener('mousedown', (e) => handlePressStart(e, 'ideas', pressTimer));
   list.addEventListener('touchstart', (e) => handlePressStart(e, 'ideas', pressTimer), { passive: true });

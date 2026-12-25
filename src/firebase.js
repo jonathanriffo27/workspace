@@ -2,11 +2,10 @@ import { initializeApp } from "firebase/app";
 import { 
   getFirestore, 
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   CACHE_SIZE_UNLIMITED,
-  collection,
-  query,
-  where,
-  orderBy
+  collection
 } from "firebase/firestore";
 import {
   getAuth,
@@ -38,9 +37,18 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-const db = initializeFirestore(app, {
-  cacheSizeBytes: CACHE_SIZE_UNLIMITED
-});
+let db;
+try {
+  db = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      cacheSizeBytes: CACHE_SIZE_UNLIMITED,
+      tabManager: persistentMultipleTabManager()
+    })
+  });
+} catch (error) {
+  console.warn('Persistent Firestore cache unavailable, falling back to default:', error);
+  db = getFirestore(app);
+}
 const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
 
@@ -61,6 +69,17 @@ export async function signInWithGoogle() {
   } else {
     return signInWithPopup(auth, googleProvider);
   }
+}
+
+export async function signOutUser() {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await FirebaseAuthentication.signOut();
+    } catch (error) {
+      console.warn('Native FirebaseAuthentication signOut failed:', error);
+    }
+  }
+  return signOut(auth);
 }
 
 export const collections = {

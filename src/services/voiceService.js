@@ -1,9 +1,10 @@
 import { 
-  addDoc, 
+  doc,
+  setDoc,
   serverTimestamp 
 } from "firebase/firestore";
 import { collections } from "../firebase.js";
-import { appState } from "../store.js";
+import { appState, notify } from "../store.js";
 import { showToast } from "../ui/components/toast.js";
 import { switchTab } from "../ui/navigation.js";
 import { 
@@ -13,6 +14,8 @@ import {
 } from "../utils/formatting.js";
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 
 let isRecording = false;
 let isStarting = false;
@@ -21,16 +24,71 @@ let voiceStopTimer = null;
 let partialResultsListener = null;
 let touchStartedOnIdeasNav = false;
 let processingToast = null;
+let activeCancelHandler = null;
 const LONG_PRESS_DURATION = 600;
+const LLM_TIMEOUT_MS = 12000;
 const TIMEOUT_MS = 25000;
 const MAX_RECORDING_MS = 20000;
 const STOP_TIMEOUT_MS = 1500;
 
-export async function initVoiceCapture() {
+function getSpeechLanguage() {
+  const lang = typeof navigator !== 'undefined' ? navigator.language : '';
+  return lang && lang.toLowerCase().startsWith('es') ? lang : 'es-CL';
+}
+
+export function isVoiceCaptureActive() {
+  const overlay = document.getElementById('voice-overlay');
+  return isRecording || isStarting || !!overlay?.classList.contains('active');
+}
+
+export function cancelVoiceCapture() {
+  if (activeCancelHandler) {
+    activeCancelHandler();
+    return true;
+  }
+  return false;
+}
+
+export function initVoiceCapture() {
+  if (Capacitor.isNativePlatform()) {
+    initNativeVoiceCapture();
+  } else {
+    initWebVoiceCapture();
+  }
+}
+
+function handleFinalText(text) {
+  const container = document.getElementById('toast-container');
+  if (container) {
+    if (processingToast) {
+      processingToast.remove();
+      processingToast = null;
+    }
+    processingToast = document.createElement('div');
+    processingToast.className = 'toast info processing';
+    processingToast.innerHTML = `
+      <span class="toast-icon">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent-primary)" stroke-width="2.5" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9" stroke-opacity="0.25"/>
+          <path d="M12 3a9 9 0 0 1 9 9" stroke-dasharray="40 100"/>
+        </svg>
+      </span>
+      <span class="toast-message">Procesando audio...</span>
+    `;
+    container.appendChild(processingToast);
+  }
+  processVoiceCapture(text);
+}
+
+// ---------------------------------------------------------------------------
+// App nativa (Android/iOS): plugin de reconocimiento de voz de Capacitor
+// ---------------------------------------------------------------------------
+function initNativeVoiceCapture() {
   const overlay = document.getElementById('voice-overlay');
   const transcriptEl = document.getElementById('voice-transcript');
   const ideasNav = document.querySelector('.nav-item[data-tab="ideas"]');
   let lastTranscript = '';
+  let stopping = false;
   const availabilityPromise = SpeechRecognition.available()
     .then((availability) => !!availability?.available)
     .catch((error) => {
@@ -81,7 +139,7 @@ export async function initVoiceCapture() {
   };
 
   const cancelRecording = async ({ stopNative = false } = {}) => {
-    const shouldStopNative = stopNative || isRecording;
+    const shouldStopNative = stopNative || isRecording || isStarting;
     resetVoiceUi();
     await removePartialResultsListener();
     if (shouldStopNative) {
@@ -89,8 +147,12 @@ export async function initVoiceCapture() {
     }
   };
 
+  activeCancelHandler = () => {
+    cancelRecording({ stopNative: true });
+  };
+
   const startRecording = async () => {
-    if (isRecording || isStarting) return;
+    if (isRecording || isStarting || stopping) return;
     isStarting = true;
     try {
       const isAvailable = await availabilityPromise;
@@ -111,6 +173,11 @@ export async function initVoiceCapture() {
         }
       }
 
+      if (!touchStartedOnIdeasNav) {
+        isStarting = false;
+        return;
+      }
+
       ideasNav.classList.add('preparing');
       await removePartialResultsListener();
       lastTranscript = '';
@@ -127,7 +194,7 @@ export async function initVoiceCapture() {
       });
       
       await SpeechRecognition.start({
-        language: 'es-ES',
+        language: getSpeechLanguage(),
         maxResults: 1,
         prompt: 'Habla ahora...',
         partialResults: true,
@@ -167,52 +234,37 @@ export async function initVoiceCapture() {
   };
 
   const stopRecording = async () => {
-    if (!isRecording) return;
-
-    // Ocultar overlay e indicadores visuales de inmediato al levantar el dedo
-    overlay?.classList.remove('active');
-    ideasNav?.classList.remove('recording');
-    ideasNav?.classList.remove('preparing');
-
-    await stopSpeechRecognitionSafely();
-    await new Promise(resolve => setTimeout(resolve, 250));
-
-    const text = (lastTranscript || (
-      transcriptEl?.dataset.hasContent === 'true' ? transcriptEl.textContent.trim() : ''
-    )).trim();
-
-    await removePartialResultsListener();
-    resetVoiceUi();
-
+    if (!isRecording || stopping) return;
+    stopping = true;
     try {
-      await Haptics.impact({ style: ImpactStyle.Light });
-    } catch (error) {
-      // La vibración es opcional y puede fallar según dispositivo/permisos.
-    }
+      // Ocultar overlay e indicadores visuales de inmediato al levantar el dedo
+      overlay?.classList.remove('active');
+      ideasNav?.classList.remove('recording');
+      ideasNav?.classList.remove('preparing');
 
-    if (text && text.length > 1) {
-      handleFinalText(text);
+      await stopSpeechRecognitionSafely();
+      await new Promise(resolve => setTimeout(resolve, 250));
+
+      const text = (lastTranscript || (
+        transcriptEl?.dataset.hasContent === 'true' ? transcriptEl.textContent.trim() : ''
+      )).trim();
+
+      await removePartialResultsListener();
+      resetVoiceUi();
+
+      try {
+        await Haptics.impact({ style: ImpactStyle.Light });
+      } catch (error) {
+        // La vibración es opcional y puede fallar según dispositivo/permisos.
+      }
+
+      if (text && text.length > 1) {
+        handleFinalText(text);
+      }
+    } finally {
+      stopping = false;
     }
   };
-
-  function handleFinalText(text) {
-    const container = document.getElementById('toast-container');
-    if (container) {
-      processingToast = document.createElement('div');
-      processingToast.className = 'toast info processing';
-      processingToast.innerHTML = `
-        <span class="toast-icon">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent-primary)" stroke-width="2.5" stroke-linecap="round">
-            <circle cx="12" cy="12" r="9" stroke-opacity="0.25"/>
-            <path d="M12 3a9 9 0 0 1 9 9" stroke-dasharray="40 100"/>
-          </svg>
-        </span>
-        <span class="toast-message">Procesando audio...</span>
-      `;
-      container.appendChild(processingToast);
-    }
-    processVoiceCapture(text);
-  }
 
   ideasNav.addEventListener('touchstart', () => {
     touchStartedOnIdeasNav = true;
@@ -232,14 +284,169 @@ export async function initVoiceCapture() {
   });
 
   overlay?.addEventListener('click', () => {
-    cancelRecording();
+    cancelRecording({ stopNative: true });
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && isRecording) {
-      cancelRecording();
+    if (document.hidden && (isRecording || isStarting)) {
+      cancelRecording({ stopNative: true });
     }
   });
+
+  CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+    if (!isActive && (isRecording || isStarting)) {
+      cancelRecording({ stopNative: true });
+    }
+  }).catch(() => {});
+}
+
+// ---------------------------------------------------------------------------
+// Web / Escritorio PC: Web Speech API del navegador
+// ---------------------------------------------------------------------------
+function initWebVoiceCapture() {
+  const WebSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!WebSpeechRecognition) return;
+
+  const overlay = document.getElementById('voice-overlay');
+  const transcriptEl = document.getElementById('voice-transcript');
+  const ideasNav = document.querySelector('.nav-item[data-tab="ideas"]');
+
+  if (!ideasNav) return;
+
+  const recognition = new WebSpeechRecognition();
+  recognition.lang = getSpeechLanguage();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  let webRecording = false;
+  let webVoiceTimer = null;
+  let webStopTimer = null;
+  let webTouchStarted = false;
+  let webCancelled = false;
+
+  const hideWebUi = () => {
+    clearTimeout(webStopTimer);
+    webStopTimer = null;
+    webRecording = false;
+    ideasNav.classList.remove('preparing');
+    ideasNav.classList.remove('recording');
+    overlay?.classList.remove('active');
+  };
+
+  const cancelWebRecording = () => {
+    webCancelled = true;
+    clearTimeout(webVoiceTimer);
+    webTouchStarted = false;
+    try { recognition.abort(); } catch (e) {}
+    hideWebUi();
+    if (transcriptEl) {
+      transcriptEl.textContent = 'Habla ahora...';
+      delete transcriptEl.dataset.hasContent;
+    }
+  };
+
+  activeCancelHandler = cancelWebRecording;
+
+  const startRecording = () => {
+    if (webRecording) return;
+    webCancelled = false;
+    try {
+      try { recognition.stop(); } catch (e) {}
+      ideasNav.classList.add('preparing');
+      recognition.start();
+    } catch (e) {
+      console.error('Error starting voice capture:', e);
+      ideasNav.classList.remove('preparing');
+      showToast('Error al iniciar micrófono', 'error');
+    }
+  };
+
+  const stopRecording = () => {
+    if (!webRecording) return;
+    try { recognition.stop(); } catch (e) {}
+    hideWebUi();
+  };
+
+  recognition.onstart = () => {
+    if (!webTouchStarted || webCancelled) {
+      try { recognition.stop(); } catch (e) {}
+      hideWebUi();
+      return;
+    }
+
+    webRecording = true;
+    ideasNav.classList.remove('preparing');
+    ideasNav.classList.add('recording');
+    overlay?.classList.add('active');
+    if (transcriptEl) {
+      transcriptEl.textContent = 'Habla ahora...';
+      delete transcriptEl.dataset.hasContent;
+    }
+    if ('vibrate' in navigator) navigator.vibrate(50);
+
+    webStopTimer = setTimeout(() => {
+      if (webRecording) stopRecording();
+    }, MAX_RECORDING_MS);
+  };
+
+  recognition.onresult = (event) => {
+    let interimTranscript = '';
+    let finalTranscript = '';
+    for (let i = event.resultIndex; i < event.results.length; ++i) {
+      if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript;
+      else interimTranscript += event.results[i][0].transcript;
+    }
+    const resultText = finalTranscript || interimTranscript;
+    if (resultText && transcriptEl) {
+      transcriptEl.textContent = resultText;
+      transcriptEl.dataset.hasContent = 'true';
+    }
+  };
+
+  recognition.onerror = (event) => {
+    const code = event?.error;
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      showToast('Permiso de micrófono denegado', 'error');
+    }
+    hideWebUi();
+  };
+
+  recognition.onend = () => {
+    const text = (!webCancelled && transcriptEl?.dataset.hasContent === 'true')
+      ? transcriptEl.textContent.trim()
+      : '';
+    hideWebUi();
+    if (transcriptEl) delete transcriptEl.dataset.hasContent;
+
+    if (text && text.length > 1) {
+      handleFinalText(text);
+    }
+  };
+
+  ideasNav.addEventListener('mousedown', () => {
+    webTouchStarted = true;
+    webVoiceTimer = setTimeout(startRecording, LONG_PRESS_DURATION);
+  });
+  ideasNav.addEventListener('touchstart', () => {
+    webTouchStarted = true;
+    webVoiceTimer = setTimeout(startRecording, LONG_PRESS_DURATION);
+  }, { passive: true });
+  window.addEventListener('mouseup', () => {
+    clearTimeout(webVoiceTimer);
+    if (webRecording) stopRecording();
+    webTouchStarted = false;
+  });
+  window.addEventListener('touchend', () => {
+    clearTimeout(webVoiceTimer);
+    if (webRecording) stopRecording();
+    webTouchStarted = false;
+  });
+  window.addEventListener('touchcancel', () => {
+    clearTimeout(webVoiceTimer);
+    if (webRecording) stopRecording();
+    webTouchStarted = false;
+  });
+  overlay?.addEventListener('click', cancelWebRecording);
 }
 
 
@@ -253,11 +460,18 @@ async function processVoiceCapture(text) {
     return;
   }
 
+  let timedOut = false;
   const timeoutId = setTimeout(() => {
+    timedOut = true;
     if (processingToast) {
       processingToast.remove();
       processingToast = null;
     }
+    const overlayEl = document.getElementById('voice-overlay');
+    const statusText = document.querySelector('.voice-status');
+    overlayEl?.classList.remove('analyzing');
+    overlayEl?.classList.remove('active');
+    if (statusText) statusText.textContent = 'Escuchando...';
     showToast('Tiempo de procesamiento agotado. Intenta de nuevo.', 'error');
   }, TIMEOUT_MS);
 
@@ -269,6 +483,7 @@ async function processVoiceCapture(text) {
 
   try {
     const result = await categorizeWithLLM(text);
+    if (timedOut) return;
 
     const module = result.category || result.module || 'ideas';
 
@@ -327,16 +542,24 @@ async function processVoiceCapture(text) {
       }, 0) || 0,
     };
 
+    const nowMs = Date.now();
     const writePromises = items.filter(i => i.title).map(({ module, subcat, title, notes }) => {
+      const docRef = doc(collections[module]);
       if (module === 'compras') {
         currentMinPos.compras -= 1;
-        return addDoc(collections.compras, { nombre: title, categoria: subcat || 'supermercado', prioridad: false, posicion: currentMinPos.compras, completado: false, creadoEn: serverTimestamp(), userId: appState.userId });
+        const data = { nombre: title, categoria: subcat || 'supermercado', prioridad: false, posicion: currentMinPos.compras, completado: false, userId: appState.userId };
+        appState.compras.items.unshift({ id: docRef.id, ...data, creadoEn: nowMs });
+        return setDoc(docRef, { ...data, creadoEn: serverTimestamp() });
       } else if (module === 'tareas') {
         currentMinPos.tareas -= 1;
-        return addDoc(collections.tareas, { titulo: title, prioridad: subcat || null, posicion: currentMinPos.tareas, fechaLimite: null, notas: notes || '', completado: false, creadoEn: serverTimestamp(), userId: appState.userId });
+        const data = { titulo: title, prioridad: subcat || null, posicion: currentMinPos.tareas, fechaLimite: null, notas: notes || '', completado: false, archivada: false, userId: appState.userId };
+        appState.tareas.items.unshift({ id: docRef.id, ...data, creadoEn: nowMs });
+        return setDoc(docRef, { ...data, creadoEn: serverTimestamp() });
       } else {
         currentMinPos.ideas -= 1;
-        return addDoc(collections.ideas, { titulo: title, notas: notes || '', prioridad: false, posicion: currentMinPos.ideas, archivada: false, creadoEn: serverTimestamp(), userId: appState.userId });
+        const data = { titulo: title, notas: notes || '', prioridad: false, posicion: currentMinPos.ideas, archivada: false, userId: appState.userId };
+        appState.ideas.items.unshift({ id: docRef.id, ...data, creadoEn: nowMs });
+        return setDoc(docRef, { ...data, creadoEn: serverTimestamp() });
       }
     });
 
@@ -344,7 +567,14 @@ async function processVoiceCapture(text) {
       throw new Error('No voice items were parsed from transcript');
     }
 
-    await Promise.all(writePromises);
+    notify();
+    if (navigator.onLine) {
+      await Promise.race([
+        Promise.all(writePromises),
+        new Promise(resolve => setTimeout(resolve, 4000))
+      ]);
+    }
+    if (timedOut) return;
 
     clearTimeout(timeoutId);
     if (processingToast) {
@@ -368,7 +598,7 @@ async function processVoiceCapture(text) {
       processingToast.remove();
       processingToast = null;
     }
-    showToast('Error al procesar voz', 'error');
+    if (!timedOut) showToast('Error al procesar voz', 'error');
     if (overlay) {
       overlay.classList.remove('analyzing');
       overlay.classList.remove('active');
@@ -379,12 +609,16 @@ async function processVoiceCapture(text) {
 
 async function categorizeWithLLM(text) {
   const API_KEY = import.meta.env.VITE_OPENROUTER_API_KEY;
-  if (!API_KEY) return categorizeInputHeuristic(text);
+  if (!API_KEY || !navigator.onLine) return categorizeInputHeuristic(text);
+
+  const controller = new AbortController();
+  const fetchTimeout = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
 
   try {
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { "Authorization": `Bearer ${API_KEY}`, "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         model: "openrouter/free",
         messages: [{ 
@@ -396,14 +630,18 @@ async function categorizeWithLLM(text) {
         }]
       })
     });
+    if (!response.ok) throw new Error(`OpenRouter HTTP ${response.status}`);
     const data = await response.json();
-    const content = data.choices[0].message.content;
+    const content = data.choices?.[0]?.message?.content;
+    if (!content) throw new Error("Empty LLM response");
     const jsonMatch = content.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error("No JSON found");
     const result = JSON.parse(jsonMatch[0]);
     return result;
   } catch (e) {
     return categorizeInputHeuristic(text);
+  } finally {
+    clearTimeout(fetchTimeout);
   }
 }
 

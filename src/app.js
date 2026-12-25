@@ -1,7 +1,12 @@
+import "@fontsource/dm-sans/400.css";
+import "@fontsource/dm-sans/500.css";
+import "@fontsource/dm-sans/600.css";
+import "@fontsource/dm-serif-display/400.css";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "./firebase.js";
 import { appState, initStore, loadUserCache, subscribe } from "./store.js";
 import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Keyboard } from '@capacitor/keyboard';
 import {
@@ -9,11 +14,14 @@ import {
   hideLoginScreen,
   updateHeaderForUser
 } from "./ui/auth.js";
-import { initTabs, initSwipeNavigation } from "./ui/navigation.js";
-import { initVoiceCapture } from "./services/voiceService.js";
+import { initTabs, initSwipeNavigation, switchTab } from "./ui/navigation.js";
+import { initVoiceCapture, cancelVoiceCapture, isVoiceCaptureActive } from "./services/voiceService.js";
 import { renderComprasSection } from "./ui/sections/compras.js";
 import { renderIdeasSection } from "./ui/sections/ideas.js";
 import { renderTareasSection } from "./ui/sections/tareas.js";
+import { initTaskArchiver, stopTaskArchiver } from "./services/taskArchiver.js";
+import { closeModal } from "./ui/components/modal.js";
+import { clearSelection, handleClickOutside, isSelectionActive } from "./ui/components/multiSelect.js";
 
 (function() {
   'use strict';
@@ -122,19 +130,76 @@ import { renderTareasSection } from "./ui/sections/tareas.js";
   }
 
   function initKeyboard() {
-    if (Capacitor.isNativePlatform()) {
-      Keyboard.setAccessoryBarVisible({ isVisible: true });
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') {
+      Keyboard.setAccessoryBarVisible({ isVisible: true }).catch(() => {});
     }
+  }
+
+  function initAndroidBackButton() {
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+
+    CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      if (isVoiceCaptureActive()) {
+        cancelVoiceCapture();
+        return;
+      }
+
+      if (document.querySelector('.modal-overlay.active')) {
+        closeModal();
+        return;
+      }
+
+      const accountMenu = document.querySelector('.account-menu');
+      const accountTrigger = document.querySelector('.account-trigger');
+      if (accountMenu && !accountMenu.hidden) {
+        accountMenu.hidden = true;
+        accountTrigger?.setAttribute('aria-expanded', 'false');
+        return;
+      }
+
+      if (isSelectionActive(appState.activeTab)) {
+        clearSelection(appState.activeTab);
+        return;
+      }
+
+      const activeSection = document.getElementById(`${appState.activeTab}-section`);
+      const expandedCard = activeSection?.querySelector('.item-card.expanded');
+      if (expandedCard) {
+        expandedCard.classList.remove('expanded');
+        return;
+      }
+
+      const editingEl = document.querySelector('.item-text.is-editing');
+      if (editingEl) {
+        editingEl.blur();
+        return;
+      }
+
+      if (appState.activeTab !== 'ideas') {
+        switchTab('ideas');
+        return;
+      }
+
+      if (canGoBack) {
+        window.history.back();
+      } else {
+        CapacitorApp.minimizeApp().catch(() => {});
+      }
+    }).catch((err) => {
+      console.warn('Error registering Android backButton listener:', err);
+    });
   }
 
   function initializeApp() {
     initTheme();
     initOrientationLock();
     initKeyboard();
+    initAndroidBackButton();
     initVoiceCapture();
     initStore();
     initTabs();
     initSwipeNavigation();
+    document.addEventListener('click', (e) => handleClickOutside(e, appState.activeTab));
 
     // Suscripción al store para re-renderizado automático controlado
     subscribe((state) => {
@@ -186,6 +251,7 @@ import { renderTareasSection } from "./ui/sections/tareas.js";
           // La caché local es una optimización; la app sigue funcionando sin ella.
         }
         loadUserCache(user.uid);
+        initTaskArchiver(user.uid);
         if (!appState.firestoreInitialized) {
           appState.firestoreInitialized = true;
           import('./services/firebaseSync.js')
@@ -198,15 +264,28 @@ import { renderTareasSection } from "./ui/sections/tareas.js";
         hideLoginScreen();
         updateHeaderForUser(user, { getTheme: getCurrentTheme, onToggleTheme: toggleTheme });
       } else {
+        stopTaskArchiver();
+        import('./services/firebaseSync.js')
+          .then(({ resetFirestoreSync }) => resetFirestoreSync())
+          .catch(() => {
+            appState.unsubscribes.forEach((fn) => {
+              try { fn(); } catch (e) {}
+            });
+            appState.unsubscribes = [];
+            appState.firestoreInitialized = false;
+          });
         appState.user = null;
         appState.userId = null;
         appState.authLoading = false;
         appState.lastCachedUserId = null;
-        appState.firestoreInitialized = false;
         ['compras', 'ideas', 'tareas'].forEach((module) => {
           appState[module].items = [];
+          appState[module].selectedItems = new Set();
+          appState[module].selectionMode = false;
           appState[module].loading = false;
           appState[module].hasRendered = false;
+          appState[module].limit = 50;
+          appState[module].hasMore = false;
         });
         showLoginScreen();
         updateHeaderForUser(null);

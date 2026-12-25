@@ -37,6 +37,20 @@ export function handlePressStart(e, type, timerRef) {
     titleSpan.dataset.editing = 'true';
     titleSpan.focus();
     
+    // Global click listener to save when clicking outside
+    const handleOutsideClick = (e) => {
+      if (!titleSpan.contains(e.target)) {
+        cleanupOutsideListeners();
+        e.stopPropagation();
+        titleSpan.blur();
+      }
+    };
+
+    const cleanupOutsideListeners = () => {
+      document.removeEventListener('click', handleOutsideClick);
+      document.removeEventListener('pointerdown', handleOutsideClick);
+    };
+
     titleSpan.onkeydown = (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -45,23 +59,17 @@ export function handlePressStart(e, type, timerRef) {
     };
 
     titleSpan.onblur = () => {
+      cleanupOutsideListeners();
       if (titleSpan.dataset.editing === 'true') {
         saveTitle(titleSpan, type);
       }
     };
 
-    // Global click listener to save when clicking outside
-    const handleOutsideClick = (e) => {
-      if (!titleSpan.contains(e.target)) {
-        document.removeEventListener('click', handleOutsideClick);
-        document.removeEventListener('pointerdown', handleOutsideClick);
-        e.stopPropagation();
-        titleSpan.blur();
-      }
-    };
     setTimeout(() => {
-        document.addEventListener('click', handleOutsideClick);
-        document.addEventListener('pointerdown', handleOutsideClick);
+        if (titleSpan.dataset.editing === 'true') {
+          document.addEventListener('click', handleOutsideClick);
+          document.addEventListener('pointerdown', handleOutsideClick);
+        }
     }, 0);
 
     const range = document.createRange();
