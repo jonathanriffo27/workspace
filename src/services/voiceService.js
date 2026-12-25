@@ -633,12 +633,16 @@ async function processVoiceCapture(text) {
 }
 
 function splitCustomListItems(text) {
-  const cleaned = cleanVoiceText(text);
-  const parts = cleaned
-    .split(/(?:\s*[;,]\s*|\s*\.\s+|\n+|\s+y\s+|\s+e\s+|\s+además\s+de\s+)/gi)
-    .map((p) => cleanVoiceText(p))
-    .filter(Boolean);
-  return parts.length > 0 ? parts : [cleaned];
+  const commandPattern = /(?:^|\s)(?:comprar|compra|traer|agregar|agrega|añadir|anotar|poner|ponme|pon|necesito|falta|faltan)(?=\s|$)/gi;
+  // Reemplazar verbos de comando sueltos (ej: "leche comprar pan huevo") por separador
+  const withCommandSeparators = String(text || '')
+    .replace(commandPattern, ', ')
+    .replace(/^[\s,;.]+|[\s,;.]+$/g, '');
+  const cleaned = cleanVoiceText(withCommandSeparators);
+  const parts = splitIntoItems(cleaned, 'compras')
+    .map((p) => cleanVoiceText(p.replace(/^[\s,;.]+|[\s,;.]+$/g, '')))
+    .filter((p) => p && !/^[\s,;.]+$/.test(p));
+  return parts.length > 0 ? parts : (cleaned ? [cleaned] : []);
 }
 
 async function extractCustomListItems(text) {
@@ -657,10 +661,10 @@ async function extractCustomListItems(text) {
         model: "openrouter/free",
         messages: [{
           role: "system",
-          content: "You extract items for a single multipurpose personal list. Return ONLY a JSON object {items: ['Item 1', 'Item 2', ...]}. Split items separated by commas, 'y', 'e', or distinct items listed together, while keeping multi-word item names intact (e.g., 'saco de dormir y linterna led' -> ['Saco de dormir', 'Linterna led'])."
+          content: "You extract clean individual items for a personal list from Spanish voice dictation. Remove command/filler verbs like 'comprar', 'agregar', 'añadir', 'anotar', 'poner', 'necesito', 'falta' even if they appear in the middle. Split distinct items even when dictated without commas or 'y' (e.g., 'leche comprar pan huevo' -> ['Leche', 'Pan', 'Huevo'], 'pan huevo leche' -> ['Pan', 'Huevo', 'Leche']). Keep compound items with prepositions together (e.g., 'saco de dormir aceite de oliva' -> ['Saco de dormir', 'Aceite de oliva']). Capitalize each item. ONLY return a JSON object: {\"items\": [\"Item 1\", ...]}."
         }, {
           role: "user",
-          content: `Extract list items from: "${text}"`
+          content: `Extract clean list items from: "${text}"`
         }]
       })
     });
@@ -672,7 +676,18 @@ async function extractCustomListItems(text) {
     if (!jsonMatch) throw new Error("No JSON found");
     const result = JSON.parse(jsonMatch[0]);
     if (Array.isArray(result.items) && result.items.length > 0) {
-      return result.items.map((item) => typeof item === 'string' ? item : (item?.title || item?.name || '')).filter(Boolean);
+      const normalized = result.items
+        .map((item) => typeof item === 'string' ? item : (item?.title || item?.name || ''))
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (
+        normalized.length === 1 &&
+        (hasMultipleItems(normalized[0], 'compras') ||
+          /(?:^|\s)(?:comprar|compra|traer|agregar|agrega|añadir|anotar|poner|ponme|pon|necesito|falta|faltan)(?=\s|$)/i.test(normalized[0]))
+      ) {
+        return splitCustomListItems(normalized[0]);
+      }
+      if (normalized.length > 0) return normalized;
     }
     return splitCustomListItems(text);
   } catch (e) {
