@@ -321,9 +321,10 @@ function attachIdeasEvents() {
       ? { titulo, notas: '', prioridad: false, archivada: false, tipo: 'lista' }
       : { titulo, notas: '', prioridad: false, archivada: false };
     try {
-      if (await addItem('ideas', payload)) {
+      const result = await addItem('ideas', payload);
+      if (result === true) {
         showToast(isCustomList ? 'Ítem añadido' : 'Idea capturada', 'success');
-      } else if (!titleInput.value) {
+      } else if (result === false && !titleInput.value) {
         titleInput.value = titulo;
       }
     } finally {

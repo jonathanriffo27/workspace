@@ -263,6 +263,34 @@ export async function deleteItem(id, type) {
   });
 }
 
+export function normalizeDuplicateKey(text) {
+  return String(text || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+export function isDuplicateItem(type, title, { tipo = null } = {}) {
+  const key = normalizeDuplicateKey(title);
+  if (!key) return false;
+
+  const items = appState[type]?.items || [];
+  return items.some((item) => {
+    if (type === 'ideas') {
+      const itemIsList = item.tipo === 'lista';
+      const targetIsList = tipo === 'lista';
+      if (itemIsList !== targetIsList) return false;
+      if (!targetIsList && item.archivada) return false;
+    } else if (type === 'tareas') {
+      if (item.archivada) return false;
+    }
+    const existingText = type === 'compras' ? item.nombre : item.titulo;
+    return normalizeDuplicateKey(existingText) === key;
+  });
+}
+
 export async function addItem(type, data) {
   let docRef = null;
   try {
@@ -278,6 +306,12 @@ export async function addItem(type, data) {
     }
     if (processedData.notas) {
       processedData.notas = sanitizeAndValidate(processedData.notas, MAX_TEXT_LENGTH);
+    }
+
+    const itemText = type === 'compras' ? processedData.nombre : processedData.titulo;
+    if (isDuplicateItem(type, itemText, { tipo: processedData.tipo || null })) {
+      showToast('Ya está en la lista', 'info');
+      return 'duplicate';
     }
 
     // Initialize position to be at the top

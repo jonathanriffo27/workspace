@@ -251,9 +251,10 @@ function attachTareasEvents() {
     isAdding = true;
     input.value = '';
     try {
-      if (await addItem('tareas', { titulo, prioridad: null, fechaLimite: null, notas: '', completado: false })) {
+      const result = await addItem('tareas', { titulo, prioridad: null, fechaLimite: null, notas: '', completado: false });
+      if (result === true) {
         showToast('Tarea añadida', 'success');
-      } else if (!input.value) {
+      } else if (result === false && !input.value) {
         input.value = titulo;
       }
     } finally {

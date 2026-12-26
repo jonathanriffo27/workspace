@@ -12,6 +12,7 @@ import {
   splitIntoItems,
   hasMultipleItems
 } from "../utils/formatting.js";
+import { isDuplicateItem, normalizeDuplicateKey } from "./dataService.js";
 import { Capacitor } from '@capacitor/core';
 
 let isRecording = false;
@@ -551,6 +552,43 @@ async function processVoiceCapture(text) {
       mainModule = items[0]?.module || 'ideas';
     }
 
+    const parsedItems = items.filter((i) => i.title);
+    if (parsedItems.length === 0) {
+      throw new Error('No voice items were parsed from transcript');
+    }
+
+    const seenKeys = new Set();
+    let skippedDuplicates = 0;
+    const uniqueItems = parsedItems.filter(({ module, title, tipo }) => {
+      const normKey = normalizeDuplicateKey(title);
+      if (!normKey) return false;
+      const scopeKey = `${module}:${tipo === 'lista' ? 'lista' : 'default'}:${normKey}`;
+      if (seenKeys.has(scopeKey) || isDuplicateItem(module, title, { tipo: tipo || null })) {
+        skippedDuplicates++;
+        return false;
+      }
+      seenKeys.add(scopeKey);
+      return true;
+    });
+
+    if (uniqueItems.length === 0) {
+      clearTimeout(timeoutId);
+      if (processingToast) {
+        processingToast.remove();
+        processingToast = null;
+      }
+      if (overlay) {
+        overlay.classList.remove('analyzing');
+        overlay.classList.remove('active');
+      }
+      if (statusEl) statusEl.textContent = 'Escuchando...';
+      showToast(
+        skippedDuplicates > 1 ? 'Los elementos ya estaban en la lista' : 'Ya está en la lista',
+        'info'
+      );
+      return;
+    }
+
     let currentMinPos = {
       compras: appState.compras?.items?.reduce((min, i) => {
         const pos = Number(i.posicion);
@@ -567,7 +605,7 @@ async function processVoiceCapture(text) {
     };
 
     const nowMs = Date.now();
-    const writePromises = items.filter(i => i.title).map(({ module, subcat, title, notes, tipo }) => {
+    const writePromises = uniqueItems.map(({ module, subcat, title, notes, tipo }) => {
       const docRef = doc(collections[module]);
       if (module === 'compras') {
         currentMinPos.compras -= 1;
@@ -588,10 +626,6 @@ async function processVoiceCapture(text) {
       }
     });
 
-    if (writePromises.length === 0) {
-      throw new Error('No voice items were parsed from transcript');
-    }
-
     notify();
 
     clearTimeout(timeoutId);
@@ -607,7 +641,10 @@ async function processVoiceCapture(text) {
     if (statusEl) statusEl.textContent = 'Escuchando...';
 
     const targetLabel = inCustomIdeasList ? 'la lista' : mainModule;
-    const message = items.length === 1 ? `Añadido a ${targetLabel}` : `${items.length} elementos añadidos`;
+    const baseMsg = uniqueItems.length === 1 ? `Añadido a ${targetLabel}` : `${uniqueItems.length} elementos añadidos`;
+    const message = skippedDuplicates > 0
+      ? `${baseMsg} (${skippedDuplicates} duplicado${skippedDuplicates > 1 ? 's' : ''})`
+      : baseMsg;
     showVoiceToast(message, text, mainModule, null);
     if (!inCustomIdeasList) {
       switchTab(mainModule);

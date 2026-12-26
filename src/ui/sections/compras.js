@@ -209,9 +209,10 @@ function attachComprasEvents() {
     input.value = '';
     const categoria = appState.compras.filters.length > 0 ? appState.compras.filters[0] : 'supermercado';
     try {
-      if (await addItem('compras', { nombre, categoria, prioridad: false, completado: false })) {
+      const result = await addItem('compras', { nombre, categoria, prioridad: false, completado: false });
+      if (result === true) {
         showToast('Producto añadido', 'success');
-      } else if (!input.value) {
+      } else if (result === false && !input.value) {
         input.value = nombre;
       }
     } finally {
