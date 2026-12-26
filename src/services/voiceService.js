@@ -593,13 +593,6 @@ async function processVoiceCapture(text) {
     }
 
     notify();
-    if (navigator.onLine) {
-      await Promise.race([
-        Promise.all(writePromises),
-        new Promise(resolve => setTimeout(resolve, 4000))
-      ]);
-    }
-    if (timedOut) return;
 
     clearTimeout(timeoutId);
     if (processingToast) {
@@ -619,6 +612,11 @@ async function processVoiceCapture(text) {
     if (!inCustomIdeasList) {
       switchTab(mainModule);
     }
+
+    Promise.all(writePromises).catch((writeErr) => {
+      console.error('Error persisting voice capture items:', writeErr);
+      showToast('Error al sincronizar captura', 'error');
+    });
   } catch (err) {
     console.error('Error processing voice capture:', err);
     clearTimeout(timeoutId);

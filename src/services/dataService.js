@@ -29,8 +29,11 @@ export async function updateTitle(id, type, newTitle) {
 
     const docRef = doc(db, type, id);
     const updateData = type === 'compras' ? { nombre: sanitizedTitle } : { titulo: sanitizedTitle };
-    await updateDoc(docRef, updateData);
     showToast('Título actualizado', 'success');
+    updateDoc(docRef, updateData).catch((err) => {
+      console.error('Error updating title:', err);
+      showToast('Error al actualizar título', 'error');
+    });
   } catch (err) {
     console.error('Error updating title:', err);
     showToast('Error al actualizar título', 'error');
@@ -41,7 +44,10 @@ export async function updateNotes(id, type, notes) {
   try {
     const sanitizedNotes = sanitizeAndValidate(notes, MAX_TEXT_LENGTH);
     const docRef = doc(db, type, id);
-    await updateDoc(docRef, { notas: sanitizedNotes });
+    updateDoc(docRef, { notas: sanitizedNotes }).catch((err) => {
+      console.error('Error updating notes:', err);
+      showToast('Error al guardar notas', 'error');
+    });
     return true;
   } catch (err) {
     console.error('Error updating notes:', err);
@@ -53,7 +59,10 @@ export async function updateNotes(id, type, notes) {
 export async function updateItemField(id, type, field, value) {
   try {
     const docRef = doc(db, type, id);
-    await updateDoc(docRef, { [field]: value });
+    updateDoc(docRef, { [field]: value }).catch((err) => {
+      console.error(`Error updating ${field}:`, err);
+      showToast('Error al actualizar', 'error');
+    });
     return true;
   } catch (err) {
     console.error(`Error updating ${field}:`, err);
@@ -70,7 +79,10 @@ export async function updateItemField(id, type, field, value) {
 export async function updateTaskMeta(id, data) {
   try {
     const docRef = doc(db, 'tareas', id);
-    await updateDoc(docRef, data);
+    updateDoc(docRef, data).catch((err) => {
+      console.error('Error updating task meta:', err);
+      showToast('Error al actualizar', 'error');
+    });
     return true;
   } catch (err) {
     console.error('Error updating task meta:', err);
@@ -125,6 +137,15 @@ export async function toggleCompleted(id, type, currentStatus) {
   // Actualizar stats-bar locales inmediatamente sin re-renderizar la lista
   updateStatsBar(type);
 
+  const isCustomListItem = type === 'ideas' && oldItem?.tipo === 'lista';
+  let message = '';
+  if (type === 'ideas' && !isCustomListItem) {
+    message = !isCompleted ? 'Idea archivada' : 'Idea restaurada';
+  } else {
+    message = !isCompleted ? 'Marcado como completado' : 'Marcado como pendiente';
+  }
+  showToast(message, !isCompleted ? 'success' : 'revert');
+
   try {
     const docRef = doc(db, type, id);
     
@@ -165,12 +186,6 @@ export async function toggleCompleted(id, type, currentStatus) {
       
       await updateDoc(docRef, updateData);
     }
-    
-    let message = '';
-    if (type === 'ideas') message = !currentStatus ? 'Idea archivada' : 'Idea restaurada';
-    else message = !currentStatus ? 'Marcado como completado' : 'Marcado como pendiente';
-    
-    showToast(message, !currentStatus ? 'success' : 'revert');
   } catch (err) {
     console.error('Error updating status:', err);
     showToast('Error al actualizar', 'error');
@@ -241,13 +256,11 @@ function updateStatsBar(type) {
 }
 
 export async function deleteItem(id, type) {
-  try {
-    await deleteDoc(doc(db, type, id));
-    showToast('Eliminado correctamente', 'success');
-  } catch (err) {
+  showToast('Eliminado correctamente', 'success');
+  deleteDoc(doc(db, type, id)).catch((err) => {
     console.error('Error deleting item:', err);
     showToast('Error al eliminar', 'error');
-  }
+  });
 }
 
 export async function addItem(type, data) {
@@ -294,22 +307,15 @@ export async function addItem(type, data) {
       notify();
     }
 
-    let writeFailed = false;
-    const writePromise = setDoc(docRef, payload).catch((err) => {
-      writeFailed = true;
+    // Persistir en segundo plano (Firestore localCache encola inmediatamente)
+    setDoc(docRef, payload).catch((err) => {
       console.error('Error persisting added item:', err);
       appState[type].items = appState[type].items.filter(i => i.id !== docRef.id);
       notify();
       showToast('Error al guardar en la nube', 'error');
     });
 
-    if (navigator.onLine) {
-      await Promise.race([
-        writePromise,
-        new Promise((resolve) => setTimeout(resolve, 1500))
-      ]);
-    }
-    return !writeFailed;
+    return true;
   } catch (err) {
     console.error('Error adding item:', err);
     if (docRef) {
@@ -328,7 +334,10 @@ export async function deleteItemsBatch(ids, type) {
     ids.forEach((id) => {
       batch.delete(doc(db, type, id));
     });
-    await batch.commit();
+    batch.commit().catch((err) => {
+      console.error('Error deleting items batch:', err);
+      showToast('Error al eliminar elementos', 'error');
+    });
     return true;
   } catch (err) {
     console.error('Error deleting items batch:', err);
@@ -390,7 +399,10 @@ export async function moveItemsBatch(ids, fromType, toType) {
     });
 
     if (count === 0) return false;
-    await batch.commit();
+    batch.commit().catch((err) => {
+      console.error('Error moving items batch:', err);
+      showToast('Error al mover elementos', 'error');
+    });
     return true;
   } catch (err) {
     console.error('Error moving items batch:', err);

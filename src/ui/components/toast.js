@@ -1,6 +1,9 @@
-export function showToast(message, type = 'info') {
+export function showToast(message, type = 'info', duration) {
   const container = document.getElementById('toast-container');
   if (!container) return;
+
+  // Reemplazar toasts previos (excepto el indicador de procesamiento de voz) para evitar cola atrasada
+  container.querySelectorAll('.toast:not(.processing)').forEach((el) => el.remove());
 
   const icons = {
     success: '<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2.5" fill="none"><path d="M20 6L9 17l-5-5"/></svg>',
@@ -18,8 +21,13 @@ export function showToast(message, type = 'info') {
   toast.querySelector('.toast-message').textContent = message;
   container.appendChild(toast);
 
+  const visibleMs = typeof duration === 'number'
+    ? duration
+    : (type === 'error' ? 2800 : 1400);
+
   setTimeout(() => {
-    toast.style.animation = 'toastOut 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards';
-    setTimeout(() => toast.remove(), 400);
-  }, 3000);
+    if (!toast.isConnected) return;
+    toast.style.animation = 'toastOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards';
+    setTimeout(() => toast.remove(), 180);
+  }, visibleMs);
 }
